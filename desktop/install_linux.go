@@ -18,7 +18,8 @@ var appIcon []byte
 func installPlan(exe string) *installer {
 	home, _ := os.UserHomeDir()
 	dst := filepath.Join(home, ".local", "bin", "t2c-phantom")
-	if exe == dst {
+	// Déjà installé : à cet endroit, ou par un paquet système (.deb, T2OS) sous /usr ou /opt.
+	if exe == dst || strings.HasPrefix(exe, "/usr/") || strings.HasPrefix(exe, "/opt/") {
 		return nil
 	}
 	return &installer{
