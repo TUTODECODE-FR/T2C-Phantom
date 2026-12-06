@@ -115,7 +115,7 @@ async function loadBrowsers() {
 async function chooseBrowser() {
     const sel = document.querySelector('input[name="browser"]:checked');
     state.browser = sel ? sel.value : 'default';
-    await openURL('https://tutodecode.org/', state.browser);
+    // No clearnet page here: T2C Phantom only opens .t2c sites.
     goStep(3);
 }
 

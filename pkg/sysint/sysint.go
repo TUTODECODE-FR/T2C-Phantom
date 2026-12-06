@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -232,6 +233,85 @@ func certutilBin() string {
 // nssInstall ajoute la CA dans une base NSS si certutil est présent.
 func nssInstall(bin, db, certPath, nick string) error {
 	return exec.Command(bin, "-A", "-n", nick, "-t", "C,,", "-i", certPath, "-d", "sql:"+db).Run()
+}
+
+// caBase : name prefix of every local CA of T2C Phantom ("tutodecode CA" or
+// "tutodecode CA <id>"), old installs included.
+const caBase = "tutodecode CA"
+
+// nssEnsure : installs the current CA in an NSS db and removes older T2C
+// Phantom CAs (same name prefix). Two CAs with the same subject make Firefox
+// check the signature with the wrong key ("invalid signature").
+func nssEnsure(bin, db, certPath, nick, fp string) error {
+	for _, n := range nssNicks(bin, db) {
+		if n != caBase && !strings.HasPrefix(n, caBase+" ") {
+			continue
+		}
+		if n == nick && nssCount(bin, db, n) == 1 && nssHas(bin, db, n, fp) {
+			continue // already the right one, alone
+		}
+		nssDeleteAll(bin, db, n)
+	}
+	if nssHas(bin, db, nick, fp) {
+		return nil
+	}
+	return nssInstall(bin, db, certPath, nick)
+}
+
+// nssNicks : nicknames listed by "certutil -L" (trust flags column removed).
+func nssNicks(bin, db string) []string {
+	out, err := exec.Command(bin, "-L", "-d", "sql:"+db).Output()
+	if err != nil {
+		return nil
+	}
+	var nicks []string
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimRight(line, " \t\r")
+		i := strings.LastIndex(line, "  ")
+		if i <= 0 || !strings.Contains(line[i:], ",") {
+			continue // header or blank line
+		}
+		if n := strings.TrimSpace(line[:i]); n != "" && !slices.Contains(nicks, n) {
+			nicks = append(nicks, n)
+		}
+	}
+	return nicks
+}
+
+// nssCount : number of certificates stored under this nickname.
+func nssCount(bin, db, nick string) int {
+	out, err := exec.Command(bin, "-L", "-n", nick, "-a", "-d", "sql:"+db).Output()
+	if err != nil {
+		return 0
+	}
+	return strings.Count(string(out), "-----BEGIN CERTIFICATE-----")
+}
+
+func nssDeleteAll(bin, db, nick string) {
+	for range 20 {
+		if exec.Command(bin, "-D", "-n", nick, "-d", "sql:"+db).Run() != nil {
+			return
+		}
+	}
+}
+
+// staleKeychainCerts : SHA-1 hashes of the certificates listed by
+// "security find-certificate -a -Z" whose SHA-256 differs from keepFP.
+func staleKeychainCerts(out, keepFP string) []string {
+	var stale []string
+	sha256 := ""
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "SHA-256 hash: "); ok {
+			sha256 = strings.ToLower(strings.TrimSpace(v))
+		} else if v, ok := strings.CutPrefix(line, "SHA-1 hash: "); ok {
+			if sha256 != "" && sha256 != strings.ToLower(keepFP) {
+				stale = append(stale, strings.TrimSpace(v))
+			}
+			sha256 = ""
+		}
+	}
+	return stale
 }
 
 // nssHas : la base NSS contient cette CA (même empreinte).
