@@ -203,6 +203,27 @@ T2C Phantom ne promet pas un anonymat absolu : son objectif est de **protéger t
 
 ## Soutenir le projet
 
+### La meilleure aide : activer le bénévolat
+
+Si tu le souhaites, active **Bénévolat** dans l'application (interrupteur de la section du même nom). C'est la façon la plus utile de soutenir T2C Phantom : chaque bénévole rend le réseau plus rapide, plus résistant aux pannes et plus difficile à censurer. Avec seulement les relais de l'association, la panne d'un serveur peut suffire à bloquer tout le monde ; avec des centaines de bénévoles, les sites restent disponibles.
+
+**Ce que ça te coûte : rien en argent.** Concrètement :
+
+| Ressource | Par défaut | Réglable |
+|---|---|---|
+| Espace disque (copies chiffrées des sites que tu acceptes) | 2 Go au plus | oui |
+| Envoi vers les autres membres | 1 Mo/s au plus | oui |
+| Relais caché (cellules chiffrées des autres) | 128 Ko/s au plus | oui, ou désactivable |
+| Électricité, batterie | un peu, seulement quand l'application est ouverte | — |
+
+**Ce que tu ne risques pas** : tu ne sers que du contenu **signé par TUTODECODE**, jamais du web ouvert ; une copie modifiée n'est jamais servie ; les autres membres ne voient qu'une clé pseudonyme. Les relais officiels de l'association, eux, voient ton adresse IP, comme pour toute connexion. Si tu deviens aussi sortie de circuit, tu transmets des demandes de pages `.t2c` sous un pseudonyme jetable, sans jamais connaître l'adresse de celui qui demande.
+
+**Ce que ça apporte** : tu permets à quelqu'un, peut-être dans une école sans moyens ou dans un pays où l'accès au savoir est surveillé, d'apprendre l'informatique sans être pisté. C'est l'esprit du projet : un réseau qui tient grâce à ceux qui l'utilisent, pas grâce au portefeuille d'un seul.
+
+Tu peux l'arrêter à tout moment : tes copies sont alors supprimées.
+
+### Soutenir l'association
+
 T2C-Phantom et T2DECODE sont développés de manière indépendante et à but non lucratif. Si vous appréciez notre démarche d'éducation souveraine et sans traçage, vous pouvez soutenir notre association loi 1901 :
 
 [![Soutenir TUTODECODE sur Liberapay](https://liberapay.com/assets/widgets/donate.svg)](https://liberapay.com/tutodecode/donate)
