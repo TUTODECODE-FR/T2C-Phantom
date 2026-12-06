@@ -170,6 +170,17 @@ Un adversaire qui observe à la fois l'entrée et la sortie d'un circuit peut re
 
 T2C Phantom ne promet pas un anonymat absolu : son objectif est de **protéger ton adresse IP** et de **garantir l'authenticité des sites**, avec un mode anonyme qui sépare ton adresse (vue à l'entrée) de ce que tu consultes (vu à la sortie). Limites connues (WebRTC, liens vers le web ouvert…) : [SECURITY.md](SECURITY.md).
 
+<a id="ce-que-phantom-ne-protege-pas"></a>**Ce que T2C Phantom ne protège pas :**
+- **Le fait que tu utilises T2C Phantom.** Ton fournisseur d'accès voit que tu te connectes à un relais T2C, même s'il ne voit pas ce que tu consultes.
+- **Un adversaire qui voit les deux bouts.** Un acteur capable d'observer à la fois l'entrée et la sortie d'un circuit, ou qui contrôle plusieurs relais, peut relier ton IP à tes demandes par le moment et le volume du trafic. Le relais d'entrée peut aussi estimer la taille de ce que tu télécharges, et donc parfois deviner un site connu.
+- **Hors mode anonyme**, le relais d'entrée voit ton IP **et** tes demandes. En mode Maximal, l'association tient l'entrée et la sortie.
+- **Ton navigateur et ton comportement** : WebRTC, liens et ressources vers le web ouvert, cookies, empreinte du navigateur, identifiants que tu tapes sur un site, fichiers que tu ouvres hors du navigateur.
+- **Un ordinateur déjà compromis** (logiciel espion, extension malveillante) : il voit tout avant le chiffrement.
+- **L'avenir quantique** : les échanges de clés actuels (X25519) pourraient être déchiffrés plus tard par un ordinateur quantique à partir d'un trafic enregistré aujourd'hui. La migration vers des algorithmes hybrides post-quantiques (ML-KEM, ML-DSA) est en cours.
+- **Ce que publie un site** : T2C Phantom garantit qu'un site vient bien de son auteur, pas que son contenu est vrai ou sans danger.
+
+Si ta sécurité physique dépend de ton anonymat, combine T2C Phantom avec Tor ou un système comme Tails, et n'utilise jamais ton identité réelle sur un site `.t2c`.
+
 **Un bénévole peut-il me servir un site piégé ?** Non : chaque morceau est comparé à l'empreinte signée par TUTODECODE ; un morceau modifié est rejeté, le bénévole est banni et signalé.
 
 **Le certificat installé est-il dangereux ?** Il est généré sur ta machine et limité, par des contraintes inscrites dans le certificat, aux noms `.t2c` (ni autre nom, ni adresse IP, ni signature de programme). Un navigateur à jour refuse tout certificat qu'il signerait pour un autre site, même si sa clé était volée ; un logiciel très ancien qui ignore ces contraintes ne serait pas protégé. Sa clé n'est lisible que par ton compte. Pour le retirer : voir le [Guide](docs/GUIDE.md#13-désinstaller).
