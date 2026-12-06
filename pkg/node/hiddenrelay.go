@@ -8,7 +8,7 @@ package node
 // cellules chiffrées de taille fixe. Sa clé est distincte de l'identité de
 // l'utilisateur : un pair ne peut pas relier les deux. Les relais officiels, eux,
 // le peuvent (même adresse IP, connexions simultanées). La sortie de circuit est
-// désactivée par défaut (Hosting.RelayExit).
+// activée par défaut (Hosting.RelayExit), utilisée seulement après MinExitAge.
 
 import (
 	"context"

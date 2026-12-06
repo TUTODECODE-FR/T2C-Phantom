@@ -57,10 +57,11 @@ func (h Hosting) entryVolunteersOn() bool {
 	return h.AnonMode != peerclient.ModeMaximal && (h.EntryVolunteers == nil || *h.EntryVolunteers)
 }
 
-// relayExitOn : sortie de circuit sur demande explicite seulement. Une sortie
-// bénévole voit les demandes en clair et peut retirer les champs non signés du
-// catalogue (refusé par le client, mais autant ne pas l'exposer par défaut).
-func (h Hosting) relayExitOn() bool { return h.RelayExit != nil && *h.RelayExit }
+// relayExitOn : sortie de circuit activée par défaut, pour que chaque membre
+// renforce le réseau. Une sortie voit les demandes (sous un pseudonyme jetable),
+// jamais l'adresse du demandeur ; le client refuse tout catalogue tronqué et
+// n'utilise une sortie bénévole qu'après MinExitAge (anti-Sybil).
+func (h Hosting) relayExitOn() bool { return h.RelayExit == nil || *h.RelayExit }
 
 const (
 	defaultDiskMB    = 2048
