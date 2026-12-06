@@ -1,6 +1,6 @@
 # Cartographie du client (T2C Phantom v2)
 
-Ce dépôt contient le **client** et le **protocole**. Le relais et le serveur origine sont dans des dépôts privés séparés.
+Ce dépôt contient le **client** et le **protocole**. Le relais est dans le dépôt public [T2C-Phantom-relay](https://github.com/TUTODECODE-FR/T2C-Phantom-relay) (même licence) ; le serveur origine de l'association reste privé.
 
 Seul le relais d'entrée (et son hébergeur ou tunnel) voit l'IP des membres ; l'origine, les sorties et les pairs ne connaissent que des clés aléatoires (voir « Qui voit quoi » dans SECURITY.md). Tout contenu est signé par l'origine ou adressé par son hash.
 
