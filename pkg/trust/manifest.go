@@ -6,6 +6,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"time"
+
+	"filippo.io/mldsa"
 )
 
 // ChunkSize : taille des morceaux échangés entre pairs (identique à pkg/crypto).
@@ -25,6 +28,7 @@ type Manifest struct {
 	// Deleg : clé de portée site:<Site> qui a signé (absente = clé racine).
 	Deleg *Delegation `json:"deleg,omitempty"`
 	Sig   string      `json:"sig"`
+	SigPQ string      `json:"sig_pq,omitempty"` // hybride, voir pq.go
 }
 
 // BuildManifest lit r en entier (≤ MaxContentSize) et calcule le manifeste.
@@ -99,23 +103,43 @@ func (m *Manifest) VerifyChunk(i int, data []byte) bool {
 	return hex.EncodeToString(sum[:]) == m.Chunks[i]
 }
 
-func (m *Manifest) Sign(priv ed25519.PrivateKey) error {
+func (m *Manifest) tbs() ([]byte, error) {
 	u := *m
-	u.Sig = ""
-	s, err := sign(priv, domManifest, u)
-	m.Sig = s
+	u.Sig, u.SigPQ, u.Deleg = "", "", m.Deleg.legacy()
+	return payload(domManifest, u)
+}
+
+func (m *Manifest) Sign(priv ed25519.PrivateKey) error {
+	msg, err := m.tbs()
+	if err != nil {
+		m.Sig = ""
+		return err
+	}
+	m.Sig = signEd(priv, msg)
+	return nil
+}
+
+// SignPQ : ML-DSA-87 part of the hybrid signature (root PQ key, or the service PQ key of m.Deleg), after the
+// Ed25519 signature; same signed bytes.
+func (m *Manifest) SignPQ(sk *mldsa.PrivateKey) (err error) {
+	msg, err := m.tbs()
+	if err == nil {
+		m.SigPQ, err = signPQ(sk, msg)
+	}
 	return err
 }
 
 // Verify : signature de l'origine + structure interne.
 func (m *Manifest) Verify(root ed25519.PublicKey) error {
-	k, err := signerKey(root, m.Deleg, ScopeSite(m.Site))
+	s, err := hybridSignerKey(root, m.Deleg, ScopeSite(m.Site), time.Now())
 	if err != nil {
 		return err
 	}
-	u := *m
-	u.Sig = ""
-	if err := verify(k, domManifest, u, m.Sig); err != nil {
+	msg, err := m.tbs()
+	if err != nil {
+		return err
+	}
+	if err := hybridVerify(s, msg, m.Sig, m.SigPQ); err != nil {
 		return err
 	}
 	return m.CheckStructure()

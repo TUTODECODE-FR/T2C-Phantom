@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"filippo.io/mldsa"
 )
 
 // NetworkPolicy : consignes réseau, signées sur le poste de l'éditeur par la
@@ -69,14 +71,33 @@ type NetworkPolicy struct {
 	Emergency bool        `json:"emergency,omitempty"`
 	Deleg     *Delegation `json:"deleg,omitempty"`
 	Sig       string      `json:"sig"`
+	SigPQ     string      `json:"sig_pq,omitempty"` // hybride, voir pq.go
+}
+
+func (p *NetworkPolicy) tbs() ([]byte, error) {
+	u := *p
+	u.Sig, u.SigPQ, u.Deleg = "", "", p.Deleg.legacy()
+	return payload(domPolicy, u)
 }
 
 func (p *NetworkPolicy) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error {
 	p.Deleg = d
-	u := *p
-	u.Sig = ""
-	s, err := sign(priv, domPolicy, u)
-	p.Sig = s
+	msg, err := p.tbs()
+	if err != nil {
+		p.Sig = ""
+		return err
+	}
+	p.Sig = signEd(priv, msg)
+	return nil
+}
+
+// SignPQ : ML-DSA-87 part of the hybrid signature (root PQ key, or the PQ key of the policy delegation), after the
+// Ed25519 signature; same signed bytes.
+func (p *NetworkPolicy) SignPQ(sk *mldsa.PrivateKey) (err error) {
+	msg, err := p.tbs()
+	if err == nil {
+		p.SigPQ, err = signPQ(sk, msg)
+	}
 	return err
 }
 
@@ -108,13 +129,15 @@ func (p *NetworkPolicy) Verify(root ed25519.PublicKey, now time.Time) error {
 	if p.Deleg != nil && (len(p.Deleg.Scopes) != 1 || p.Deleg.Scopes[0] != ScopePolicy) {
 		return ErrPolicyScope
 	}
-	k, err := signerKey(root, p.Deleg, ScopePolicy)
+	s, err := hybridSignerKey(root, p.Deleg, ScopePolicy, now)
 	if err != nil {
 		return err
 	}
-	u := *p
-	u.Sig = ""
-	if err := verify(k, domPolicy, u, p.Sig); err != nil {
+	msg, err := p.tbs()
+	if err != nil {
+		return err
+	}
+	if err := hybridVerify(s, msg, p.Sig, p.SigPQ); err != nil {
 		return err
 	}
 	if now.Unix() >= p.Expires { // signature valable : l'appelant peut la garder en mode dégradé

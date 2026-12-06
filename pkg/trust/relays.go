@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+
+	"filippo.io/mldsa"
 )
 
 // RelayList : relais officiels du réseau, signés par la clé racine sur le poste
@@ -29,6 +31,7 @@ type RelayList struct {
 	// l'expiration de leur délégation.
 	Revoked []string `json:"revoked,omitempty"`
 	Sig     string   `json:"sig"`
+	SigPQ   string   `json:"sig_pq,omitempty"` // hybride, voir pq.go
 }
 
 // RelayEntryKey : clé épinglée d'une entrée « …#k=<hex> » (false sans clé
@@ -42,11 +45,29 @@ func RelayEntryKey(e string) (ed25519.PublicKey, bool) {
 	return k, err == nil
 }
 
-func (r *RelayList) Sign(root ed25519.PrivateKey) error {
+func (r *RelayList) tbs() ([]byte, error) {
 	u := *r
-	u.Sig = ""
-	s, err := sign(root, domRelays, u)
-	r.Sig = s
+	u.Sig, u.SigPQ = "", ""
+	return payload(domRelays, u)
+}
+
+func (r *RelayList) Sign(root ed25519.PrivateKey) error {
+	msg, err := r.tbs()
+	if err != nil {
+		r.Sig = ""
+		return err
+	}
+	r.Sig = signEd(root, msg)
+	return nil
+}
+
+// SignPQ : ML-DSA-87 part of the hybrid signature (root PQ key), after the
+// Ed25519 signature; same signed bytes.
+func (r *RelayList) SignPQ(sk *mldsa.PrivateKey) (err error) {
+	msg, err := r.tbs()
+	if err == nil {
+		r.SigPQ, err = signPQ(sk, msg)
+	}
 	return err
 }
 
@@ -69,7 +90,13 @@ func (r *RelayList) Verify(root ed25519.PublicKey) error {
 			return errors.New("trust: clé révoquée invalide")
 		}
 	}
-	u := *r
-	u.Sig = ""
-	return verify(root, domRelays, u, r.Sig)
+	rs, err := rootSigner(root)
+	if err != nil {
+		return err
+	}
+	msg, err := r.tbs()
+	if err != nil {
+		return err
+	}
+	return hybridVerify(rs, msg, r.Sig, r.SigPQ)
 }
