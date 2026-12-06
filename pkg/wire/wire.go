@@ -139,6 +139,11 @@ type Header struct {
 	// chez les applications d'avant l'avis (traitées comme trop anciennes dès
 	// qu'un minimum est fixé).
 	Version string `json:"version,omitempty"`
+	// Onion : hybrid post-quantum tail of the circuit handshake (TCircCreate:
+	// version ‖ ML-KEM key, TCircCreated: version ‖ ciphertext), carried beside
+	// the classical Data that deployed relays expect, and ignored by them.
+	// See pkg/onion.
+	Onion []byte `json:"onion,omitempty"`
 }
 
 // ErrObsolete : motif du refus d'une version sous le minimum (TError, Data =

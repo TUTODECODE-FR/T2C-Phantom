@@ -469,7 +469,9 @@ func (c *Client) buildPath(ctx context.Context, hopsKeys []ed25519.PublicKey) (*
 	if err != nil {
 		return nil, err
 	}
-	if err := c.conn.Send(&wire.Frame{T: wire.TCircCreate, H: wire.Header{Circ: ci.id}, Data: hs.Message()}); err != nil {
+	// hybrid tail beside the classical X that deployed relays read (see onion.RequireHybrid)
+	msg := hs.Message()
+	if err := c.conn.Send(&wire.Frame{T: wire.TCircCreate, H: wire.Header{Circ: ci.id, Onion: msg[onion.MsgLen:]}, Data: msg[:onion.MsgLen]}); err != nil {
 		return fail(err)
 	}
 	r, err := wait()
@@ -477,14 +479,20 @@ func (c *Client) buildPath(ctx context.Context, hopsKeys []ed25519.PublicKey) (*
 		return fail(err)
 	}
 	hop, err := hs.Finish(r)
-	if err != nil {
-		return fail(err)
+	if err != nil || !c.checkDowngrade(hopsKeys[0], hop) {
+		return fail(onion.ErrHandshake)
 	}
 	ci.hops = []*onion.Hop{hop}
 	ci.keys = hopsKeys
 
 	for _, k := range hopsKeys[1:] {
-		hs, err := onion.NewClient(k)
+		// a relay without hybrid support (it answered classically) rejects the
+		// longer hybrid CmdExtend: the next hop is then reached classically
+		newHS, offered := onion.NewClassicClient, false
+		if hop.PostQuantum() {
+			newHS, offered = onion.NewClient, true
+		}
+		hs, err := newHS(k)
 		if err != nil {
 			return fail(err)
 		}
@@ -496,9 +504,9 @@ func (c *Client) buildPath(ctx context.Context, hopsKeys []ed25519.PublicKey) (*
 		if err != nil {
 			return fail(err)
 		}
-		hop, err := hs.Finish(r)
-		if err != nil {
-			return fail(err)
+		hop, err = hs.Finish(r)
+		if err != nil || offered && !c.checkDowngrade(k, hop) {
+			return fail(onion.ErrHandshake)
 		}
 		ci.mu.Lock()
 		ci.hops = append(ci.hops, hop)
@@ -515,6 +523,23 @@ func (c *Client) buildPath(ctx context.Context, hopsKeys []ed25519.PublicKey) (*
 		return fail(err)
 	}
 	return ci, nil
+}
+
+// checkDowngrade : a relay seen answering the hybrid handshake must keep doing
+// so (in this process); a classical answer from it is then a downgrade attempt.
+// Called only when the hybrid form was offered.
+func (c *Client) checkDowngrade(relay ed25519.PublicKey, hop *onion.Hop) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := string(relay)
+	if hop.PostQuantum() {
+		if c.pqRelays == nil {
+			c.pqRelays = map[string]bool{}
+		}
+		c.pqRelays[k] = true
+		return true
+	}
+	return !c.pqRelays[k]
 }
 
 // installCircuit remplace le circuit courant (l'ancien est fermé).
@@ -556,10 +581,12 @@ func (c *Client) circuitLoop() {
 		if ci != nil {
 			dead = ci.dead
 		}
+		renew := false
 		select {
 		case <-c.done:
 			return
 		case <-t.C:
+			renew = true
 		case <-dead:
 			if c.currentCircuit() != nil {
 				continue // déjà remplacé (RenewCircuit)
@@ -567,7 +594,14 @@ func (c *Client) circuitLoop() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		if nc, err := c.buildCircuit(ctx); err == nil {
-			c.installCircuit(nc)
+			if renew || c.currentCircuit() == nil {
+				c.installCircuit(nc)
+			} else {
+				// replaced while we were rebuilding (RenewCircuit): keep that one,
+				// requests in flight on it would be lost
+				nc.kill()
+				_ = c.conn.Send(&wire.Frame{T: wire.TCircDestroy, H: wire.Header{Circ: nc.id}})
+			}
 		}
 		cancel()
 	}
@@ -603,7 +637,7 @@ func (c *Client) onCircuitFrame(f *wire.Frame) {
 	switch f.T {
 	case wire.TCircCreated:
 		select {
-		case ci.ctl <- f.Data:
+		case ci.ctl <- append(append([]byte(nil), f.Data...), f.H.Onion...):
 		default:
 		}
 	case wire.TCircDestroy:
@@ -670,6 +704,24 @@ func (c *Client) CircuitKeys() []ed25519.PublicKey {
 
 // Anonymous : vrai si les demandes passent par un circuit actif.
 func (c *Client) Anonymous() bool { return c.opt.Anonymous && c.currentCircuit() != nil }
+
+// CircuitPostQuantumHops : hops of the active circuit keyed by the hybrid
+// post-quantum handshake (X25519 + ML-KEM-1024).
+func (c *Client) CircuitPostQuantumHops() int {
+	ci := c.currentCircuit()
+	if ci == nil {
+		return 0
+	}
+	ci.mu.Lock()
+	defer ci.mu.Unlock()
+	n := 0
+	for _, h := range ci.hops {
+		if h.PostQuantum() {
+			n++
+		}
+	}
+	return n
+}
 
 // CircuitHops : nombre de relais du circuit actif (0 sans circuit).
 func (c *Client) CircuitHops() int {

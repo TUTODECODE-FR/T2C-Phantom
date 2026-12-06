@@ -13,10 +13,23 @@ func FuzzOnion(f *testing.F) {
 	f.Add(c.Message())
 	f.Add([]byte{})
 	f.Add(make([]byte, 600))
-	_, hop, _ := Respond(priv, c.Message())
+	f.Add(c.Message()[:MsgLen])
+	reply, hop, _ := Respond(priv, c.Message())
+	f.Add(reply)
+	f.Add(reply[:ReplyLen])
+	victim, _ := NewClient(pub) // its genuine reply is never in the corpus
 	f.Fuzz(func(t *testing.T, b []byte) {
 		_, _ = Unpad(b)
 		_, _, _ = Respond(priv, b)
+		_, _, _ = respond(priv, b, true)
+		// replies shaped like real ones (hybrid or classical fallback) never
+		// complete another client's handshake
+		if _, err := victim.Finish(b); err == nil {
+			t.Fatal("réponse forgée acceptée")
+		}
+		if len(b) >= MsgLen { // b as the hybrid tail of a CREATE (ignored X prefix)
+			_, _, _ = Respond(priv, append(c.Message()[:MsgLen:MsgLen], b[MsgLen:]...))
+		}
 		if hop != nil {
 			if _, err := hop.OpenForward(b); err == nil {
 				t.Fatal("cellule forgée acceptée")
