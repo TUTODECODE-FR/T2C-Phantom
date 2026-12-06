@@ -23,7 +23,7 @@ func entryWorld(t *testing.T, since time.Time) (*Node, []peerclient.RelayKey, []
 	var es []entryCand
 	for i := 0; i < 20; i++ {
 		k, _, _ := ed25519.GenerateKey(nil)
-		es = append(es, entryCand{Key: hex.EncodeToString(k), URL: "ws://198.51.100.1:8443/v1/ws", Family: fmt.Sprint("f", i), Since: since.Unix()})
+		es = append(es, entryCand{Key: hex.EncodeToString(k), URL: "wss://198.51.100.1:8443/v1/ws", Family: fmt.Sprint("f", i), Since: since.Unix()})
 	}
 	all := append(append([]entryCand{}, es...),
 		entryCand{Key: hex.EncodeToString(off), URL: "ws://x/v1/ws", Since: since.Unix()}, // officiel : jamais

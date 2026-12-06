@@ -47,6 +47,12 @@ func (h *SiteHead) Verify(root ed25519.PublicKey) error {
 	return verify(k, domSiteHead, u, h.Sig)
 }
 
+// Signer : clé de service qui a signé la tête (hex).
+func (h *SiteHead) Signer() string { return delegSigner(h.Deleg) }
+
+// Signer : clé qui a signé le manifeste (hex, ou "root").
+func (m *Manifest) Signer() string { return delegSigner(m.Deleg) }
+
 // SignDelegated signe un manifeste avec une clé de portée site:<m.Site>.
 func (m *Manifest) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error {
 	m.Deleg = d
@@ -59,7 +65,7 @@ func (m *Manifest) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error {
 func (c *Catalog) applyHeads(root ed25519.PublicKey) {
 	best := map[string]SiteHead{}
 	for _, h := range c.Heads {
-		if _, ok := c.findID(h.Site); !ok || h.Verify(root) != nil {
+		if _, ok := c.findID(h.Site); !ok || h.Verify(root) != nil || c.Relays.revoked(h.Signer()) {
 			continue
 		}
 		if b, ok := best[h.Site]; !ok || h.Issued > b.Issued {

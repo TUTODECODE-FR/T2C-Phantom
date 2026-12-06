@@ -6,7 +6,9 @@ package node
 // MILIEU des circuits des autres membres : il ne voit ni leur adresse (connue du
 // relais d'entrée) ni ce qu'ils demandent (relais de sortie), seulement des
 // cellules chiffrées de taille fixe. Sa clé est distincte de l'identité de
-// l'utilisateur : impossible de relier les deux.
+// l'utilisateur : un pair ne peut pas relier les deux. Les relais officiels, eux,
+// le peuvent (même adresse IP, connexions simultanées). La sortie de circuit est
+// désactivée par défaut (Hosting.RelayExit).
 
 import (
 	"context"

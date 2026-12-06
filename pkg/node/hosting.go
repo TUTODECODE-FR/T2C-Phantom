@@ -56,7 +56,11 @@ func (h Hosting) relayOn() bool { return h.HiddenRelay == nil || *h.HiddenRelay 
 func (h Hosting) entryVolunteersOn() bool {
 	return h.AnonMode != peerclient.ModeMaximal && (h.EntryVolunteers == nil || *h.EntryVolunteers)
 }
-func (h Hosting) relayExitOn() bool { return h.RelayExit == nil || *h.RelayExit }
+
+// relayExitOn : sortie de circuit sur demande explicite seulement. Une sortie
+// bénévole voit les demandes en clair et peut retirer les champs non signés du
+// catalogue (refusé par le client, mais autant ne pas l'exposer par défaut).
+func (h Hosting) relayExitOn() bool { return h.RelayExit != nil && *h.RelayExit }
 
 const (
 	defaultDiskMB    = 2048
@@ -361,12 +365,10 @@ func (n *Node) learnRelays(ctx context.Context, c *peerclient.Client) bool {
 	if err != nil {
 		return false
 	}
-	var urls []string
-	if cat.Relays != nil {
-		urls = keyedRelays(cat.Relays.Relays)
+	if cat.Relays != nil { // sans liste dans ce catalogue : on garde la dernière connue
+		b, _ := json.Marshal(keyedRelays(cat.Relays.Relays))
+		_ = os.WriteFile(n.relaysPath(), b, 0o600)
 	}
-	b, _ := json.Marshal(urls)
-	_ = os.WriteFile(n.relaysPath(), b, 0o600)
 	n.learnEntries(ctx, c, cat)
 	return true
 }

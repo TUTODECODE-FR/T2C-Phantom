@@ -395,8 +395,18 @@ func (c *Client) Catalog(ctx context.Context) (*trust.Catalog, error) {
 	if err := c.guard.Accept("catalog", cat.Version); err != nil {
 		return nil, err
 	}
+	// Les champs hors signature racine (relays, heads) peuvent être retirés par
+	// un intermédiaire : un catalogue qui omet ce qu'un catalogue de même
+	// version (ou plus ancien) contenait déjà est refusé. Seul un catalogue
+	// plus récent, signé par la racine, peut légitimement s'en passer.
+	if cat.Relays == nil && cat.Version <= c.guard.Last("relays-cat") {
+		return nil, errors.New("trust: liste de relais retirée du catalogue (refusé)")
+	}
 	if cat.Relays != nil {
 		if err := c.guard.Accept("relays", cat.Relays.Version); err != nil {
+			return nil, err
+		}
+		if err := c.guard.Accept("relays-cat", cat.Version); err != nil {
 			return nil, err
 		}
 		c.mu.Lock()
@@ -425,9 +435,19 @@ func (c *Client) Catalog(ctx context.Context) (*trust.Catalog, error) {
 			go c.Close()
 		}
 	}
+	present := map[string]bool{}
 	for _, h := range cat.Heads { // tête de site plus ancienne que la dernière vue : refusée
 		if err := c.guard.Accept("head:"+h.Site, uint64(h.Issued)); err != nil {
 			return nil, err
+		}
+		if err := c.guard.Accept("head-cat:"+h.Site, cat.Version); err != nil {
+			return nil, err
+		}
+		present[h.Site] = true
+	}
+	for _, s := range cat.Base() { // tête retirée : retour à une version plus ancienne du site
+		if !present[s.ID] && cat.Version <= c.guard.Last("head-cat:"+s.ID) {
+			return nil, fmt.Errorf("trust: tête du site %q retirée du catalogue (refusé)", s.ID)
 		}
 	}
 	return &cat, nil
@@ -469,6 +489,9 @@ func (c *Client) Manifest(ctx context.Context, root string) (*trust.Manifest, er
 	}
 	if err := m.Verify(c.opt.RootKey); err != nil {
 		return nil, err
+	}
+	if c.revokedList().Revokes(m.Signer()) {
+		return nil, errors.New("manifeste signé par une clé révoquée")
 	}
 	if m.Root != root {
 		return nil, errors.New("manifeste d'une autre racine")

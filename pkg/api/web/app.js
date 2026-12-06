@@ -319,7 +319,7 @@ async function loadHosting() {
     $('maxUpload').value = r.hosting.max_upload_kbs;
     $('chkRelay').checked = r.hosting.hidden_relay !== false;
     $('relayKbs').value = r.hosting.relay_kbs;
-    $('chkRelayExit').checked = r.hosting.relay_exit !== false;
+    $('chkRelayExit').checked = r.hosting.relay_exit === true;
     $('anonMode').value = r.hosting.anon_mode || 'partage';
     $('chkEntryVol').checked = r.hosting.entry_volunteers !== false && $('anonMode').value !== 'maximal';
     $('chkEntryVol').disabled = $('anonMode').value === 'maximal';

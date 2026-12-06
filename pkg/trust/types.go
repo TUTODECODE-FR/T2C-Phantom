@@ -150,10 +150,10 @@ func (c *Catalog) Verify(pub ed25519.PublicKey) error {
 		c.base = slices.Clone(c.Sites)
 	}
 	c.Sites = slices.Clone(c.base)
-	c.applyHeads(pub)
 	if c.Relays != nil && c.Relays.Verify(pub) != nil {
 		c.Relays = nil // liste invalide : ignorée, jamais utilisée
 	}
+	c.applyHeads(pub) // après la liste : une tête signée par une clé révoquée est écartée
 	if c.Policy != nil {
 		// consignes invalides ou d'une clé révoquée : ignorées ; expirées mais
 		// authentiques : gardées (exclusions et urgence seulement, voir live)

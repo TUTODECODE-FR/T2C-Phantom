@@ -27,6 +27,13 @@ func NewVersionGuard(path string) *VersionGuard {
 	return g
 }
 
+// Last : dernière version acceptée pour ce type (0 si jamais vue).
+func (g *VersionGuard) Last(kind string) uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.seen[kind]
+}
+
 // Accept : ok si version ≥ dernière vue pour ce type ; mémorise la nouvelle.
 func (g *VersionGuard) Accept(kind string, version uint64) error {
 	g.mu.Lock()
