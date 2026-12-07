@@ -27,7 +27,7 @@ func setupState() (caWhere, proxyWhere []string) {
 	if err != nil {
 		return nil, nil
 	}
-	rep := sysint.Status(ca.CertPEMPath(), assohttps.Nick(), fmt.Sprintf("127.0.0.1:%d", proxyPort))
+	rep := sysint.Status(ca.CertPEMPath(), ca.Nick(), fmt.Sprintf("127.0.0.1:%d", proxyPort))
 	return rep.CA, rep.Proxy
 }
 
@@ -77,7 +77,7 @@ func (d *Dashboard) handleSetupCA(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	rep := sysint.InstallCA(ca.CertPEMPath(), assohttps.Nick())
+	rep := sysint.InstallCA(ca.CertPEMPath(), ca.Nick())
 	writeJSON(w, map[string]any{"ok": len(rep.CA) > 0, "report": rep})
 }
 
