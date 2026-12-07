@@ -807,11 +807,18 @@ func (c *Client) FetchChunks(ctx context.Context, m *trust.Manifest, idx []int, 
 		if i < 0 || i >= len(m.Chunks) {
 			return nil, fmt.Errorf("morceau %d hors limites", i)
 		}
+	}
+	// H1: pad the request with decoy chunks so the entry relay only sees a bucket.
+	all, decoy := paddedRequest(idx, len(m.Chunks))
+	for k, i := range all {
 		wg.Add(1)
 		sem <- struct{}{}
-		go func(i int) {
+		go func(i int, isDecoy bool) {
 			defer func() { <-sem; wg.Done() }()
 			data, err := c.fetchChunk(ctx, m, i, hosts, st)
+			if isDecoy {
+				return // verified by fetchChunk, then discarded
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -821,7 +828,7 @@ func (c *Client) FetchChunks(ctx context.Context, m *trust.Manifest, idx []int, 
 				return
 			}
 			out[i] = data
-		}(i)
+		}(i, decoy[k])
 	}
 	wg.Wait()
 	if firstErr != nil {
