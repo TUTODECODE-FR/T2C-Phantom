@@ -16,10 +16,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	mrand "math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
+	"t2c/pkg/securerand"
 	"time"
 
 	"t2c/pkg/onion"
@@ -117,7 +117,7 @@ func others(entry ed25519.PublicKey, relays []RelayKey) []ed25519.PublicKey {
 // path : entrée, puis (milieu) et sortie tirés au hasard parmi les autres relais.
 func path(entry ed25519.PublicKey, relays []RelayKey) []ed25519.PublicKey {
 	o := others(entry, relays)
-	mrand.Shuffle(len(o), func(i, j int) { o[i], o[j] = o[j], o[i] })
+	securerand.R.Shuffle(len(o), func(i, j int) { o[i], o[j] = o[j], o[i] })
 	if len(o) > 2 {
 		o = o[:2]
 	}
@@ -193,7 +193,7 @@ func (c *Client) buildCircuit(ctx context.Context) (*circuit, error) {
 		}
 		return c.buildFromVolunteerEntry(ctx, official[:2])
 	}
-	if share < 100 && mrand.IntN(100) >= share { // consignes : ce circuit reste sur les officiels
+	if share < 100 && securerand.R.IntN(100) >= share { // consignes : ce circuit reste sur les officiels
 		return c.officialPath(ctx, official)
 	}
 	vs := c.usableVolunteers(ctx, official)
@@ -287,7 +287,7 @@ func (c *Client) officialPath(ctx context.Context, keys []ed25519.PublicKey) (*c
 		return ci, err
 	}
 	o := others(keys[0], c.opt.Relays)
-	mrand.Shuffle(len(o), func(i, j int) { o[i], o[j] = o[j], o[i] })
+	securerand.R.Shuffle(len(o), func(i, j int) { o[i], o[j] = o[j], o[i] })
 	for _, k := range o {
 		if len(keys) == 2 && k.Equal(keys[1]) {
 			continue // déjà essayé
@@ -315,7 +315,7 @@ func pickWeighted(vs []volRelay, now time.Time, ok func(volRelay) bool) (volRela
 	if len(cand) == 0 {
 		return volRelay{}, false
 	}
-	r := mrand.Float64() * total
+	r := securerand.R.Float64() * total
 	for _, v := range cand {
 		if r -= v.weight(now); r <= 0 {
 			return v, true
@@ -534,7 +534,7 @@ func (c *Client) installCircuit(ci *circuit) {
 // ne trahit plus l'activité réelle.
 func (c *Client) coverLoop() {
 	for {
-		wait := 2*time.Second + time.Duration(mrand.Int64N(int64(6*time.Second)))
+		wait := 2*time.Second + time.Duration(securerand.R.Int64N(int64(6*time.Second)))
 		select {
 		case <-c.done:
 			return

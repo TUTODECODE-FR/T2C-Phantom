@@ -89,7 +89,9 @@ func certDER(certPath string) ([]byte, error) {
 }
 
 func fpSHA256(der []byte) string { s := sha256.Sum256(der); return hex.EncodeToString(s[:]) }
-func fpSHA1(der []byte) string   { s := sha1.Sum(der); return strings.ToUpper(hex.EncodeToString(s[:])) }
+
+// nosemgrep: use-of-sha1 -- empreinte imposée par le magasin de certificats Windows, pas une signature
+func fpSHA1(der []byte) string { s := sha1.Sum(der); return strings.ToUpper(hex.EncodeToString(s[:])) }
 
 // --- navigateurs Gecko (Firefox, Zen, LibreWolf) ---------------------------------
 

@@ -55,6 +55,7 @@ func main() {
 			b, err = exec.Command("certutil.exe", "-user", "-f", "-addstore", "My", f).CombinedOutput()
 			fmt.Fprintf(&out, "certutil=%q\n", strings.TrimSpace(string(b)))
 		}
+		// nosemgrep: use-of-sha1 -- empreinte de certificat Windows (outil d essai MSIX)
 		sum := sha1.Sum(der)
 		fmt.Fprintf(&out, "empreinte=%s\n", strings.ToUpper(hex.EncodeToString(sum[:])))
 	}

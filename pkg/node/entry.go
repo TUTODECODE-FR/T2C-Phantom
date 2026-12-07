@@ -16,10 +16,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
+	"t2c/pkg/securerand"
 	"time"
 
 	"t2c/pkg/peerclient"
@@ -160,7 +160,7 @@ func (n *Node) pickEntry(keys []peerclient.RelayKey) *entryCand {
 	if pol.VolunteerShare() == 0 || pol.EntryShare() == 0 {
 		return nil
 	}
-	if share := pol.EntryShare(); share < 100 && mrand.IntN(100) >= share {
+	if share := pol.EntryShare(); share < 100 && securerand.R.IntN(100) >= share {
 		return nil // consignes : cette connexion entre par un officiel
 	}
 	n.guardMu.Lock()
@@ -236,7 +236,7 @@ func (n *Node) refreshGuards(doc entriesDoc, pol *trust.NetworkPolicy, keys []pe
 		if len(cand) == 0 {
 			break
 		}
-		e := cand[mrand.IntN(len(cand))]
+		e := cand[securerand.R.IntN(len(cand))]
 		kept = append(kept, guardRec{Key: e.Key, URL: e.URL, Family: e.Family, Chosen: now.Unix()})
 		changed = true
 	}

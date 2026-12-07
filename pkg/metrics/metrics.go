@@ -67,6 +67,7 @@ func StartMetricsServer(addr string) {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
 	log.Printf("métriques Prometheus sur http://%s/metrics", addr)
+	// nosemgrep: use-tls -- écoute 127.0.0.1 uniquement
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Printf("métriques: %v", err)
 	}
