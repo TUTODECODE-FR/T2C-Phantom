@@ -139,6 +139,9 @@ type outResult struct {
 	err  error
 }
 
+// ConnectTimeout : délai maximal de la connexion WebSocket à un relais.
+var ConnectTimeout = 8 * time.Second
+
 // Dial ouvre la WebSocket et réalise la poignée de main pseudonyme.
 func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*Client, error) {
 	if len(opt.RootKey) != ed25519.PublicKeySize {
@@ -162,7 +165,11 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 	}
 	d := *websocket.DefaultDialer
 	d.Subprotocols = []string{wire.Subprotocol}
-	ws, _, err := d.DialContext(ctx, url, opt.Header)
+	// un relais muet (paquets jetés) ne bloque plus 30 s : la connexion
+	// WebSocket elle-même (TCP + TLS + upgrade) a son propre délai court
+	wctx, wcancel := context.WithTimeout(ctx, ConnectTimeout)
+	ws, _, err := d.DialContext(wctx, url, opt.Header)
+	wcancel()
 	if err != nil {
 		return nil, err
 	}

@@ -146,6 +146,7 @@ type Node struct {
 	stats       struct{ peers, origin, bad int64 }
 	hosting     Hosting
 	relay       string               // relais actuellement utilisé
+	relayDown   map[string]time.Time // relais tombés récemment : essayés en dernier
 	notice      *trust.VersionNotice // dernier avis de version vérifié
 	obsolete    bool                 // refusée par les relais (sous le minimum)
 	recMu       sync.Mutex
@@ -219,7 +220,7 @@ func (n *Node) run(ctx context.Context) {
 	backoff := time.Second
 	attempt := 0
 	for ctx.Err() == nil {
-		relays := n.relayCandidates()
+		relays := n.healthyFirst(n.relayCandidates(), time.Now())
 		url := relays[attempt%len(relays)]
 		// anonymat automatique dès que la liste signée compte au moins deux relais
 		keys := n.relayKeys()
@@ -269,6 +270,7 @@ func (n *Node) run(ctx context.Context) {
 			n.entryOK(vol.Key)
 		}
 		if err != nil {
+			n.markRelayDown(url)
 			n.setErr(fmt.Errorf("relais %s: %w", url, err))
 			if attempt%len(relays) == 0 { // tous essayés : on patiente
 				sleep(ctx, backoff)
@@ -300,8 +302,11 @@ func (n *Node) run(ctx context.Context) {
 		n.mu.Unlock()
 		_ = c.Close()
 		if ctx.Err() == nil {
+			// relais perdu : on passe tout de suite au suivant au lieu
+			// d'attendre que le même relais réponde à nouveau
+			n.markRelayDown(url)
 			n.setErr(errors.New("connexion au relais perdue, reconnexion…"))
-			sleep(ctx, 2*time.Second)
+			sleep(ctx, 500*time.Millisecond)
 		}
 	}
 }
@@ -593,6 +598,36 @@ func (n *Node) Status() Status {
 	}
 	sort.Slice(st.Peers, func(i, j int) bool { return st.Peers[i].Peer < st.Peers[j].Peer })
 	return st
+}
+
+// relayDownFor : durée pendant laquelle un relais tombé passe après les autres.
+const relayDownFor = 2 * time.Minute
+
+func (n *Node) markRelayDown(url string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.relayDown == nil {
+		n.relayDown = map[string]time.Time{}
+	}
+	n.relayDown[url] = time.Now()
+}
+
+// healthyFirst : même ordre, mais les relais tombés depuis moins de
+// relayDownFor passent à la fin (ils restent essayés, en dernier recours).
+func (n *Node) healthyFirst(relays []string, now time.Time) []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	up := make([]string, 0, len(relays))
+	var down []string
+	for _, u := range relays {
+		if t, ok := n.relayDown[u]; ok && now.Sub(t) < relayDownFor {
+			down = append(down, u)
+			continue
+		}
+		delete(n.relayDown, u)
+		up = append(up, u)
+	}
+	return append(up, down...)
 }
 
 func sleep(ctx context.Context, d time.Duration) {
