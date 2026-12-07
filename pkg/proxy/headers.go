@@ -95,6 +95,7 @@ func refuseProbe(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		// chemin local seulement (« //hôte » serait un lien vers le web ouvert)
 		target := (&url.URL{Path: "/" + strings.TrimLeft(r.URL.Path, "/"), RawQuery: r.URL.RawQuery}).String()
+		// nosemgrep: raw-html-format -- seule variable passée par htmlEscape
 		_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><title>T2C Phantom</title>` +
 			`<p>Lien venu d'un site hors <code>.t2c</code> : T2C Phantom ne l'ouvre pas tout seul ` +
 			`(un site du web ouvert pourrait sinon savoir que tu es membre).</p>` +

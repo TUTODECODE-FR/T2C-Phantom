@@ -99,6 +99,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if u, ok := s.httpsUpgrade(req, domain); ok {
+		// nosemgrep: open-redirect -- cible = https:// + même domaine .t2c vérifié + chemin local
 		http.Redirect(w, req, u, http.StatusTemporaryRedirect)
 		return
 	}

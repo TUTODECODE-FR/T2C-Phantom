@@ -1,6 +1,6 @@
 package peerclient
 
-import "math/rand/v2"
+import "t2c/pkg/securerand"
 
 // paddedRequest rounds the number of chunks requested for one page up to the
 // next power of two (capped by the manifest size) by adding decoy chunks of
@@ -30,7 +30,7 @@ func paddedRequest(idx []int, total int) ([]int, []bool) {
 			free = append(free, i)
 		}
 	}
-	rand.Shuffle(len(free), func(a, b int) { free[a], free[b] = free[b], free[a] })
+	securerand.R.Shuffle(len(free), func(a, b int) { free[a], free[b] = free[b], free[a] })
 	for _, i := range free {
 		if len(out) >= want {
 			break
@@ -38,7 +38,7 @@ func paddedRequest(idx []int, total int) ([]int, []bool) {
 		out = append(out, i)
 		decoy = append(decoy, true)
 	}
-	rand.Shuffle(len(out), func(a, b int) {
+	securerand.R.Shuffle(len(out), func(a, b int) {
 		out[a], out[b] = out[b], out[a]
 		decoy[a], decoy[b] = decoy[b], decoy[a]
 	})

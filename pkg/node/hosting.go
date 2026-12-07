@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"t2c/pkg/securerand"
 	"time"
 
 	"t2c/pkg/peerclient"
@@ -251,7 +251,7 @@ func (n *Node) relayCandidates() []string {
 	if b, err := os.ReadFile(n.relaysPath()); err == nil {
 		_ = json.Unmarshal(b, &learned)
 	}
-	mrand.Shuffle(len(learned), func(i, j int) { learned[i], learned[j] = learned[j], learned[i] })
+	securerand.R.Shuffle(len(learned), func(i, j int) { learned[i], learned[j] = learned[j], learned[i] })
 	first := []string{}
 	if n.cfg.RelayURL != "" && n.cfg.RelayURL != DefaultRelay {
 		first = append(first, n.cfg.RelayURL)

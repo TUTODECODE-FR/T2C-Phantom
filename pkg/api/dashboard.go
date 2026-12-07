@@ -332,6 +332,7 @@ func (d *Dashboard) handleProxyTest(w http.ResponseWriter, r *http.Request) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	start := time.Now()
+	// nosemgrep: tainted-url-host -- hôte vérifié en .t2c, servi uniquement par le proxy local
 	resp, err := client.Get(raw)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
@@ -509,6 +510,7 @@ func (d *Dashboard) handleCertValidate(w http.ResponseWriter, r *http.Request) {
 			Proxy:           http.ProxyURL(&url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", proxyPort)}),
 			TLSClientConfig: d.localCATLS(),
 		}}
+		// nosemgrep: tainted-url-host -- alias .t2c via le proxy local
 		resp, err := client.Get("https://" + alias + ".t2c/")
 		if err != nil {
 			ok = false
