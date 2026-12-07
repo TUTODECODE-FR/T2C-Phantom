@@ -1,20 +1,26 @@
 <div align="center">
-  <img src="assets/phantom_logo.png" width="160" height="160" alt="T2C Phantom">
 
-  # T2C Phantom
+<a href="https://tutodecode.org"><img src="assets/phantom_logo.png" width="112" height="112" alt="T2C Phantom"></a>
 
-  **« Le savoir ne devrait pas toujours dépendre d'une connexion centralisée. »**
+<h1>TUTODECODE / T2C Phantom</h1>
 
-  <p>
-    <a href="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/ci.yml"><img src="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/release.yml"><img src="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/release.yml/badge.svg" alt="Release"></a>
-    <a href="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/osv-scanner.yml"><img src="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/osv-scanner.yml/badge.svg" alt="OSV"></a>
-    <a href="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/codeql.yml"><img src="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a>
-    <a href="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/scorecard.yml"><img src="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/scorecard.yml/badge.svg" alt="Scorecard"></a>
-  </p>
+<p><strong>Apprendre. Construire. Comprendre.</strong></p>
 
-  <b>Le réseau de partage de l'écosystème éducatif TUTODECODE / T2DECODE.</b><br>
-  <i>Pairs pseudonymes · Bénévoles audités · Chiffré de bout en bout · Sites signés</i>
+<p>Client du réseau de pairs pseudonymes de TUTODECODE : sites signés, bénévoles audités. Réseau en test (préversions publiques).</p>
+
+<p>
+<a href="https://github.com/TUTODECODE-FR/T2C-Phantom/releases"><img src="https://img.shields.io/github/v/release/TUTODECODE-FR/T2C-Phantom?include_prereleases&style=flat-square&labelColor=000000&color=F5EBDA" alt="Version"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/licence-AGPL--3.0--or--later-F5EBDA?style=flat-square&labelColor=000000" alt="Licence"></a>
+<a href="https://github.com/TUTODECODE-FR/T2C-Phantom/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TUTODECODE-FR/T2C-Phantom/ci.yml?style=flat-square&labelColor=000000&color=F5EBDA&label=CI" alt="CI"></a>
+</p>
+
+<p>
+<a href="https://tutodecode.org">tutodecode.org</a> ·
+<a href="https://tutodecode.org/projets/t2c-phantom/">Page du projet</a> ·
+<a href="https://github.com/TUTODECODE-FR/T2C-Phantom/releases">Téléchargements</a> ·
+<a href="SECURITY.md">Sécurité</a>
+</p>
+
 </div>
 
 > **État du projet : en test.** Le réseau T2C Phantom est en cours de validation et n'est pas encore ouvert au public.
@@ -274,6 +280,11 @@ Notre mission est de démocratiser la maîtrise des infrastructures informatique
 - **Engagement de Confidentialité** : [Consulter notre Politique RGPD](RGPD.md)
 
 ---
+
 <div align="center">
-  <i>© 2026 Association TUTODECODE — logiciel libre sous licence AGPL-3.0-or-later.</i>
+<sub>
+© 2026 Association TUTODECODE · loi 1901 · SIREN 102 763 133 · RNA W134011896 · Saint-Victoret (13)<br>
+Fondée et présidée par Maxime MARTIN CIVET · <a href="https://tutodecode.org">tutodecode.org</a> · <a href="https://github.com/TUTODECODE-FR">GitHub</a><br>
+<strong>Apprendre. Construire. Comprendre.</strong>
+</sub>
 </div>
