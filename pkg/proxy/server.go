@@ -98,5 +98,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "Proxy T2C: seuls les domaines .t2c sont supportés", http.StatusForbidden)
 		return
 	}
+	if u, ok := s.httpsUpgrade(req, domain); ok {
+		http.Redirect(w, req, u, http.StatusTemporaryRedirect)
+		return
+	}
 	s.serveSite(w, req, domain)
+}
+
+// httpsUpgrade : browser navigations to http://x.t2c go to https://x.t2c (local
+// CA), so pages, cookies and forms never live on a plain-HTTP origin. Only
+// requests carrying "Upgrade-Insecure-Requests: 1" (sent by browsers on
+// navigation) are redirected: programs such as T2DECODE keep plain HTTP
+// through the local proxy, where content is verified by signature anyway.
+func (s *Server) httpsUpgrade(req *http.Request, domain string) (string, bool) {
+	if s.CA == nil || req.TLS != nil || req.Header.Get("Upgrade-Insecure-Requests") != "1" ||
+		(req.Method != http.MethodGet && req.Method != http.MethodHead) {
+		return "", false
+	}
+	path := req.URL.RequestURI()
+	if !strings.HasPrefix(path, "/") { // absolute-form request line (proxy)
+		path = req.URL.EscapedPath()
+		if path == "" {
+			path = "/"
+		}
+		if req.URL.RawQuery != "" {
+			path += "?" + req.URL.RawQuery
+		}
+	}
+	return "https://" + domain + path, true
 }
