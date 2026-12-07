@@ -32,7 +32,10 @@ func Unzip(data []byte, dir string) error {
 	base := filepath.Clean(dir) + string(os.PathSeparator)
 	var total int64
 	for _, f := range zr.File {
-		if f.Mode()&os.ModeSymlink != 0 || strings.Contains(f.Name, `\`) {
+		// IsLocal also rejects, on Windows, reserved names (CON, NUL, COM1…) and
+		// volume names; ':' would open an NTFS alternate data stream.
+		if f.Mode()&os.ModeSymlink != 0 || strings.ContainsAny(f.Name, "\\:\x00") ||
+			(f.Name != "" && !filepath.IsLocal(strings.TrimSuffix(f.Name, "/"))) {
 			return fmt.Errorf("entrée refusée: %q", f.Name)
 		}
 		p := filepath.Join(dir, f.Name)

@@ -12,6 +12,7 @@ func FuzzDecode(f *testing.F) {
 		{T: THello, H: Header{Pub: make([]byte, 32), Nonce: make([]byte, 32), Kind: "volunteer"}},
 		{T: TData, H: Header{Q: 7, Kind: KindCatalog}, Data: []byte("{}")},
 		{T: TCircCell, H: Header{Circ: 3}, Data: bytes.Repeat([]byte{1}, 512)},
+		{T: TCircCreate, H: Header{Circ: 5, Onion: append([]byte{2}, make([]byte, 1568)...)}, Data: make([]byte, 32)},
 	} {
 		b, _ := Encode(fr)
 		f.Add(b)
@@ -31,7 +32,7 @@ func FuzzDecode(f *testing.F) {
 			return // en-tête trop grand une fois ré-encodé : refusé à l'envoi
 		}
 		fr2, err := Decode(b2)
-		if err != nil || fr2.T != fr.T || !bytes.Equal(fr2.Data, fr.Data) {
+		if err != nil || fr2.T != fr.T || !bytes.Equal(fr2.Data, fr.Data) || !bytes.Equal(fr2.H.Onion, fr.H.Onion) {
 			t.Fatalf("aller-retour incohérent: %v", err)
 		}
 	})

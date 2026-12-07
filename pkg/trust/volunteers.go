@@ -3,9 +3,36 @@ package trust
 import (
 	"crypto/ed25519"
 	"errors"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 )
+
+// SecureVolunteerURL : adresse de relais bénévole acceptable. wss:// seulement
+// (le sous-protocole et le premier message ne doivent pas circuler en clair),
+// ws:// toléré pour une machine locale (bancs de test).
+func SecureVolunteerURL(u string) bool {
+	if len(u) > MaxVolunteerURL {
+		return false
+	}
+	if strings.HasPrefix(u, "wss://") {
+		return true
+	}
+	if !strings.HasPrefix(u, "ws://") {
+		return false
+	}
+	p, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	h := p.Hostname()
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
 
 // VolunteerList : relais bénévoles cachés (apps T2C Phantom) connectés à un
 // relais officiel, signée par la clé de CE relais (elle-même dans la liste des

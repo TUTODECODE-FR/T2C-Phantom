@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"filippo.io/mldsa"
 )
 
 // RelayRelease : version du relais (t2c-relay) à installer, signée par une clé
@@ -57,16 +59,35 @@ type RelayRelease struct {
 	Notes   string      `json:"notes,omitempty"`
 	Deleg   *Delegation `json:"deleg,omitempty"`
 	Sig     string      `json:"sig"`
+	SigPQ   string      `json:"sig_pq,omitempty"` // hybride, voir pq.go
 }
 
 // SignDelegated : signe avec la clé de mise à jour (d sa délégation) ou la
 // racine (d nil).
 func (r *RelayRelease) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error {
 	r.Deleg = d
+	msg, err := r.tbs()
+	if err != nil {
+		r.Sig = ""
+		return err
+	}
+	r.Sig = signEd(priv, msg)
+	return nil
+}
+
+func (r *RelayRelease) tbs() ([]byte, error) {
 	u := *r
-	u.Sig = ""
-	s, err := sign(priv, domRelayRelease, u)
-	r.Sig = s
+	u.Sig, u.SigPQ, u.Deleg = "", "", r.Deleg.legacy()
+	return payload(domRelayRelease, u)
+}
+
+// SignPQ : ML-DSA-87 part of the hybrid signature (root PQ key, or the PQ key of the relay-update delegation), after the
+// Ed25519 signature; same signed bytes.
+func (r *RelayRelease) SignPQ(sk *mldsa.PrivateKey) (err error) {
+	msg, err := r.tbs()
+	if err == nil {
+		r.SigPQ, err = signPQ(sk, msg)
+	}
 	return err
 }
 
@@ -107,16 +128,15 @@ func (r *RelayRelease) Verify(root ed25519.PublicKey, now time.Time) error {
 	if err := r.Check(now); err != nil {
 		return err
 	}
-	k := root
-	if r.Deleg != nil {
-		var err error
-		if k, err = r.Deleg.ServiceKey(root, ScopeRelayUpdate, now); err != nil {
-			return err
-		}
+	s, err := hybridSignerKey(root, r.Deleg, ScopeRelayUpdate, now)
+	if err != nil {
+		return err
 	}
-	u := *r
-	u.Sig = ""
-	return verify(k, domRelayRelease, u, r.Sig)
+	msg, err := r.tbs()
+	if err != nil {
+		return err
+	}
+	return hybridVerify(s, msg, r.Sig, r.SigPQ)
 }
 
 // Signer : « root » ou la clé de mise à jour (hex), pour la révocation.

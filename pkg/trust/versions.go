@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"filippo.io/mldsa"
 )
 
 // VersionNotice : avis de version de l'application, signé par la clé racine
@@ -45,13 +47,32 @@ type VersionNotice struct {
 	Notes     string `json:"notes,omitempty"`
 	URL       string `json:"url,omitempty"` // page de la release (https uniquement)
 	Sig       string `json:"sig"`
+	SigPQ     string `json:"sig_pq,omitempty"` // hybride, voir pq.go
+}
+
+func (v *VersionNotice) tbs() ([]byte, error) {
+	u := *v
+	u.Sig, u.SigPQ = "", ""
+	return payload(domVersions, u)
 }
 
 func (v *VersionNotice) Sign(root ed25519.PrivateKey) error {
-	u := *v
-	u.Sig = ""
-	s, err := sign(root, domVersions, u)
-	v.Sig = s
+	msg, err := v.tbs()
+	if err != nil {
+		v.Sig = ""
+		return err
+	}
+	v.Sig = signEd(root, msg)
+	return nil
+}
+
+// SignPQ : ML-DSA-87 part of the hybrid signature (root PQ key), after Sign;
+// same signed bytes.
+func (v *VersionNotice) SignPQ(sk *mldsa.PrivateKey) (err error) {
+	msg, err := v.tbs()
+	if err == nil {
+		v.SigPQ, err = signPQ(sk, msg)
+	}
 	return err
 }
 
@@ -93,9 +114,15 @@ func (v *VersionNotice) Verify(root ed25519.PublicKey) error {
 	if err := v.Check(); err != nil {
 		return err
 	}
-	u := *v
-	u.Sig = ""
-	return verify(root, domVersions, u, v.Sig)
+	rs, err := rootSigner(root)
+	if err != nil {
+		return err
+	}
+	msg, err := v.tbs()
+	if err != nil {
+		return err
+	}
+	return hybridVerify(rs, msg, v.Sig, v.SigPQ)
 }
 
 // Level : situation de la version cur de l'application. Une version « dev »

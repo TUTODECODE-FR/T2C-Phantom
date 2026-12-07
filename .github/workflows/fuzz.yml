@@ -1,0 +1,63 @@
+name: Fuzzing (Go)
+
+# Parsers that read untrusted network data (cells, frames, signed documents,
+# zip archives) are fuzzed on every pull request (short run) and every week
+# (longer run). A crash fails the job and the failing input is uploaded.
+on:
+  pull_request:
+    branches: [ "main" ]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ matrix.target.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - { name: FuzzOnion, pkg: ./pkg/onion }
+          - { name: FuzzDecode, pkg: ./pkg/wire }
+          - { name: FuzzVerify, pkg: ./pkg/relayauth }
+          - { name: FuzzUnzip, pkg: ./pkg/node }
+          - { name: FuzzCatalogVerify, pkg: ./pkg/trust }
+          - { name: FuzzPolicyVerify, pkg: ./pkg/trust }
+          - { name: FuzzRelayListVerify, pkg: ./pkg/trust }
+          - { name: FuzzRelayReleaseVerify, pkg: ./pkg/trust }
+          - { name: FuzzSemver, pkg: ./pkg/trust }
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        persist-credentials: false
+    - name: Dépôt du relais (cloné à côté, comme en local)
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        persist-credentials: false
+        repository: TUTODECODE-FR/T2C-Phantom-relay
+        path: .t2c-relay
+    - name: Relais à côté du dépôt
+      shell: bash
+      run: mv .t2c-relay ../T2C-Phantom-relay
+    - name: Set up Go
+      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      with:
+        go-version-file: go.mod
+    - name: Fuzz
+      shell: bash
+      env:
+        TARGET: ${{ matrix.target.name }}
+        PKG: ${{ matrix.target.pkg }}
+        DURATION: ${{ github.event_name == 'pull_request' && '30s' || '5m' }}
+      run: go test "$PKG" -run '^$' -fuzz "^${TARGET}\$" -fuzztime "$DURATION"
+    - name: Entrée qui fait planter
+      if: failure()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: fuzz-${{ matrix.target.name }}
+        path: "**/testdata/fuzz/**"
+        if-no-files-found: ignore

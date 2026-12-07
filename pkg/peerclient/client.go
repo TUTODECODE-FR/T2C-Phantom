@@ -82,6 +82,7 @@ type Client struct {
 	vols      []volRelay // relais bénévoles annoncés par le relais d'entrée
 	volAt     time.Time
 	volBad    map[string]time.Time // bénévoles qui n'ont pas répondu (évités 30 min)
+	pqRelays  map[string]bool      // relays seen answering the hybrid handshake (no fallback since)
 	policy    *trust.NetworkPolicy // consignes réseau du dernier catalogue vérifié
 	rootList  *trust.RelayList     // liste racine du dernier catalogue (clés de service révoquées)
 }
@@ -139,6 +140,9 @@ type outResult struct {
 	err  error
 }
 
+// ConnectTimeout : délai maximal de la connexion WebSocket à un relais.
+var ConnectTimeout = 8 * time.Second
+
 // Dial ouvre la WebSocket et réalise la poignée de main pseudonyme.
 func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*Client, error) {
 	if len(opt.RootKey) != ed25519.PublicKeySize {
@@ -162,7 +166,11 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 	}
 	d := *websocket.DefaultDialer
 	d.Subprotocols = []string{wire.Subprotocol}
-	ws, _, err := d.DialContext(ctx, url, opt.Header)
+	// un relais muet (paquets jetés) ne bloque plus 30 s : la connexion
+	// WebSocket elle-même (TCP + TLS + upgrade) a son propre délai court
+	wctx, wcancel := context.WithTimeout(ctx, ConnectTimeout)
+	ws, _, err := d.DialContext(wctx, url, opt.Header)
+	wcancel()
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +195,9 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 		ci, err := c.buildCircuit(ctx)
 		if err != nil {
 			_ = c.Close()
+			if !errors.Is(err, ErrNoCircuit) {
+				err = fmt.Errorf("%w (%v)", ErrNoCircuit, err)
+			}
 			return nil, err
 		}
 		c.installCircuit(ci)
@@ -395,8 +406,18 @@ func (c *Client) Catalog(ctx context.Context) (*trust.Catalog, error) {
 	if err := c.guard.Accept("catalog", cat.Version); err != nil {
 		return nil, err
 	}
+	// Les champs hors signature racine (relays, heads) peuvent être retirés par
+	// un intermédiaire : un catalogue qui omet ce qu'un catalogue de même
+	// version (ou plus ancien) contenait déjà est refusé. Seul un catalogue
+	// plus récent, signé par la racine, peut légitimement s'en passer.
+	if cat.Relays == nil && cat.Version <= c.guard.Last("relays-cat") {
+		return nil, errors.New("trust: liste de relais retirée du catalogue (refusé)")
+	}
 	if cat.Relays != nil {
 		if err := c.guard.Accept("relays", cat.Relays.Version); err != nil {
+			return nil, err
+		}
+		if err := c.guard.Accept("relays-cat", cat.Version); err != nil {
 			return nil, err
 		}
 		c.mu.Lock()
@@ -425,9 +446,19 @@ func (c *Client) Catalog(ctx context.Context) (*trust.Catalog, error) {
 			go c.Close()
 		}
 	}
+	present := map[string]bool{}
 	for _, h := range cat.Heads { // tête de site plus ancienne que la dernière vue : refusée
 		if err := c.guard.Accept("head:"+h.Site, uint64(h.Issued)); err != nil {
 			return nil, err
+		}
+		if err := c.guard.Accept("head-cat:"+h.Site, cat.Version); err != nil {
+			return nil, err
+		}
+		present[h.Site] = true
+	}
+	for _, s := range cat.Base() { // tête retirée : retour à une version plus ancienne du site
+		if !present[s.ID] && cat.Version <= c.guard.Last("head-cat:"+s.ID) {
+			return nil, fmt.Errorf("trust: tête du site %q retirée du catalogue (refusé)", s.ID)
 		}
 	}
 	return &cat, nil
@@ -469,6 +500,9 @@ func (c *Client) Manifest(ctx context.Context, root string) (*trust.Manifest, er
 	}
 	if err := m.Verify(c.opt.RootKey); err != nil {
 		return nil, err
+	}
+	if c.revokedList().Revokes(m.Signer()) {
+		return nil, errors.New("manifeste signé par une clé révoquée")
 	}
 	if m.Root != root {
 		return nil, errors.New("manifeste d'une autre racine")
@@ -784,11 +818,18 @@ func (c *Client) FetchChunks(ctx context.Context, m *trust.Manifest, idx []int, 
 		if i < 0 || i >= len(m.Chunks) {
 			return nil, fmt.Errorf("morceau %d hors limites", i)
 		}
+	}
+	// H1: pad the request with decoy chunks so the entry relay only sees a bucket.
+	all, decoy := paddedRequest(idx, len(m.Chunks))
+	for k, i := range all {
 		wg.Add(1)
 		sem <- struct{}{}
-		go func(i int) {
+		go func(i int, isDecoy bool) {
 			defer func() { <-sem; wg.Done() }()
 			data, err := c.fetchChunk(ctx, m, i, hosts, st)
+			if isDecoy {
+				return // verified by fetchChunk, then discarded
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -798,7 +839,7 @@ func (c *Client) FetchChunks(ctx context.Context, m *trust.Manifest, idx []int, 
 				return
 			}
 			out[i] = data
-		}(i)
+		}(i, decoy[k])
 	}
 	wg.Wait()
 	if firstErr != nil {

@@ -18,6 +18,7 @@ func loginKeychain() string {
 // enterprise_roots) + bases NSS des profils Firefox/Zen si certutil est présent.
 func installCA(r *Report, certPath string, der []byte, nick string) {
 	fp := fpSHA256(der)
+	keychainPurgeOld(fp)
 	if !keychainHas(fp) {
 		// macOS demande le mot de passe de session (fenêtre système)
 		err := exec.Command("security", "add-trusted-cert", "-r", "trustRoot", "-p", "ssl",
@@ -28,16 +29,14 @@ func installCA(r *Report, certPath string, der []byte, nick string) {
 	}
 	if bin := certutilBin(); bin != "" {
 		for _, p := range GeckoProfiles() {
-			if !nssHas(bin, p, nick, fp) {
-				_ = nssInstall(bin, p, certPath, nick)
-			}
+			_ = nssEnsure(bin, p, certPath, nick, fp)
 		}
 	}
 	r.CA = append(r.CA, caLocations(der, nick)...)
 }
 
 func keychainHas(fp string) bool {
-	out, err := exec.Command("security", "find-certificate", "-a", "-Z", "-c", "tutodecode CA").Output()
+	out, err := exec.Command("security", "find-certificate", "-a", "-Z", "-c", caBase).Output()
 	if err != nil {
 		return false
 	}
@@ -139,4 +138,17 @@ func proxyLocations(pacURL string) []string {
 		}
 	}
 	return on
+}
+
+// keychainPurgeOld : removes older T2C Phantom CAs (label "tutodecode CA…",
+// other fingerprint) from the login keychain, so that only the current one
+// remains and browsers never pick a stale CA with the same name.
+func keychainPurgeOld(keepFP string) {
+	out, err := exec.Command("security", "find-certificate", "-a", "-Z", "-c", caBase, loginKeychain()).Output()
+	if err != nil {
+		return
+	}
+	for _, sha1 := range staleKeychainCerts(string(out), keepFP) {
+		_ = exec.Command("security", "delete-certificate", "-Z", sha1, loginKeychain()).Run()
+	}
 }

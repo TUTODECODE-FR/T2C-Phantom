@@ -4,6 +4,9 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"time"
+
+	"filippo.io/mldsa"
 )
 
 // Tête de site : publication continue d'UN site par une clé dédiée (conteneur
@@ -23,14 +26,33 @@ type SiteHead struct {
 	Issued int64       `json:"issued"` // strictement croissant (anti-retour arrière)
 	Deleg  *Delegation `json:"deleg,omitempty"`
 	Sig    string      `json:"sig"`
+	SigPQ  string      `json:"sig_pq,omitempty"` // hybride, voir pq.go
+}
+
+func (h *SiteHead) tbs() ([]byte, error) {
+	u := *h
+	u.Sig, u.SigPQ, u.Deleg = "", "", h.Deleg.legacy()
+	return payload(domSiteHead, u)
 }
 
 func (h *SiteHead) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error {
 	h.Deleg = d
-	u := *h
-	u.Sig = ""
-	s, err := sign(priv, domSiteHead, u)
-	h.Sig = s
+	msg, err := h.tbs()
+	if err != nil {
+		h.Sig = ""
+		return err
+	}
+	h.Sig = signEd(priv, msg)
+	return nil
+}
+
+// SignPQ : ML-DSA-87 part of the hybrid signature (service PQ key of h.Deleg), after the
+// Ed25519 signature; same signed bytes.
+func (h *SiteHead) SignPQ(sk *mldsa.PrivateKey) (err error) {
+	msg, err := h.tbs()
+	if err == nil {
+		h.SigPQ, err = signPQ(sk, msg)
+	}
 	return err
 }
 
@@ -38,14 +60,22 @@ func (h *SiteHead) Verify(root ed25519.PublicKey) error {
 	if h.Deleg == nil || !isHexHash(h.Root) || h.Size <= 0 || h.Size > MaxContentSize {
 		return errors.New("trust: tête de site invalide")
 	}
-	k, err := signerKey(root, h.Deleg, ScopeSite(h.Site))
+	s, err := hybridSignerKey(root, h.Deleg, ScopeSite(h.Site), time.Now())
 	if err != nil {
 		return err
 	}
-	u := *h
-	u.Sig = ""
-	return verify(k, domSiteHead, u, h.Sig)
+	msg, err := h.tbs()
+	if err != nil {
+		return err
+	}
+	return hybridVerify(s, msg, h.Sig, h.SigPQ)
 }
+
+// Signer : clé de service qui a signé la tête (hex).
+func (h *SiteHead) Signer() string { return delegSigner(h.Deleg) }
+
+// Signer : clé qui a signé le manifeste (hex, ou "root").
+func (m *Manifest) Signer() string { return delegSigner(m.Deleg) }
 
 // SignDelegated signe un manifeste avec une clé de portée site:<m.Site>.
 func (m *Manifest) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error {
@@ -59,7 +89,7 @@ func (m *Manifest) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error {
 func (c *Catalog) applyHeads(root ed25519.PublicKey) {
 	best := map[string]SiteHead{}
 	for _, h := range c.Heads {
-		if _, ok := c.findID(h.Site); !ok || h.Verify(root) != nil {
+		if _, ok := c.findID(h.Site); !ok || h.Verify(root) != nil || c.Relays.revoked(h.Signer()) {
 			continue
 		}
 		if b, ok := best[h.Site]; !ok || h.Issued > b.Issued {

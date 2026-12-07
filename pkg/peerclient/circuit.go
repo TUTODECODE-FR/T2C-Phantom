@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 	"t2c/pkg/securerand"
 	"time"
@@ -37,7 +36,7 @@ type RelayKey struct {
 // CircuitLife : durée d'un circuit avant d'en bâtir un nouveau (nouveau pseudonyme).
 const CircuitLife = 10 * time.Minute
 
-var ErrNoCircuit = errors.New("anonymat : circuit indisponible")
+var ErrNoCircuit = errors.New("anonymat : circuit indisponible (il faut au moins deux relais joignables, officiels ou de membres) ; nouvel essai automatique")
 
 type circuit struct {
 	id   uint64
@@ -147,6 +146,13 @@ const (
 // relais créés d'un coup ne pèse presque rien pendant des semaines).
 const RampVolunteer = 14 * 24 * time.Hour
 
+// MinExitAge : ancienneté minimale d'un bénévole pour servir de sortie (une
+// sortie voit les demandes : un nœud Sybil tout neuf ne doit pas l'être).
+const MinExitAge = 7 * 24 * time.Hour
+
+// canExit : bénévole qui accepte la sortie et assez ancien pour la tenir.
+func (v volRelay) canExit(now time.Time) bool { return v.exit && now.Sub(v.since) >= MinExitAge }
+
 type volRelay struct {
 	key    ed25519.PublicKey
 	family string
@@ -209,10 +215,14 @@ func (c *Client) buildCircuit(ctx context.Context) (*circuit, error) {
 		return nil, false
 	}
 	if mode != ModeMaximal {
-		if v2, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.exit }); ok {
+		if v2, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.canExit(now) }); ok {
 			// un bénévole au milieu ne joint qu'un bénévole PUBLIC (connexion à la
-			// demande) : une sortie cachée n'est reliée qu'aux relais officiels
-			v1, ok := pickWeighted(vs, now, func(v volRelay) bool { return !v.key.Equal(v2.key) && v.family != v2.family })
+			// demande) : une sortie cachée n'est reliée qu'aux relais officiels.
+			// Le milieu doit lui-même être public : un relais caché (app d'un
+			// membre ordinaire) qui se connecterait à v2 lui donnerait son IP.
+			v1, ok := pickWeighted(vs, now, func(v volRelay) bool {
+				return v.url != "" && !v.key.Equal(v2.key) && v.family != v2.family
+			})
 			if ok && v2.url != "" {
 				if ci, ok := try([]ed25519.PublicKey{entry, v1.key, v2.key}, v1, v2); ok {
 					return ci, nil
@@ -248,7 +258,7 @@ func (c *Client) buildFromVolunteerEntry(ctx context.Context, official []ed25519
 	now := time.Now()
 	other := func(v volRelay) bool { return !v.key.Equal(entry) && (fam == "" || v.family != fam) }
 	if mode != ModeMaximal {
-		y, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.exit && other(v) })
+		y, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.canExit(now) && other(v) })
 		if ok {
 			if x, ok := pickWeighted(vs, now, func(v volRelay) bool {
 				return v.url != "" && other(v) && !v.key.Equal(y.key) && v.family != y.family
@@ -369,7 +379,7 @@ func (c *Client) volunteers(ctx context.Context) []volRelay {
 			for _, e := range vl.Volunteers {
 				if pk, err := trust.ParsePublicKey(e.Key); err == nil {
 					v := volRelay{key: pk, family: e.Family, since: time.Unix(e.Since, 0), exit: e.Exit}
-					if strings.HasPrefix(e.URL, "ws://") || strings.HasPrefix(e.URL, "wss://") {
+					if trust.SecureVolunteerURL(e.URL) {
 						v.url = e.URL
 					}
 					out = append(out, v)
@@ -469,7 +479,9 @@ func (c *Client) buildPath(ctx context.Context, hopsKeys []ed25519.PublicKey) (*
 	if err != nil {
 		return nil, err
 	}
-	if err := c.conn.Send(&wire.Frame{T: wire.TCircCreate, H: wire.Header{Circ: ci.id}, Data: hs.Message()}); err != nil {
+	// hybrid tail beside the classical X that deployed relays read (see onion.RequireHybrid)
+	msg := hs.Message()
+	if err := c.conn.Send(&wire.Frame{T: wire.TCircCreate, H: wire.Header{Circ: ci.id, Onion: msg[onion.MsgLen:]}, Data: msg[:onion.MsgLen]}); err != nil {
 		return fail(err)
 	}
 	r, err := wait()
@@ -477,14 +489,20 @@ func (c *Client) buildPath(ctx context.Context, hopsKeys []ed25519.PublicKey) (*
 		return fail(err)
 	}
 	hop, err := hs.Finish(r)
-	if err != nil {
-		return fail(err)
+	if err != nil || !c.checkDowngrade(hopsKeys[0], hop) {
+		return fail(onion.ErrHandshake)
 	}
 	ci.hops = []*onion.Hop{hop}
 	ci.keys = hopsKeys
 
 	for _, k := range hopsKeys[1:] {
-		hs, err := onion.NewClient(k)
+		// a relay without hybrid support (it answered classically) rejects the
+		// longer hybrid CmdExtend: the next hop is then reached classically
+		newHS, offered := onion.NewClassicClient, false
+		if hop.PostQuantum() {
+			newHS, offered = onion.NewClient, true
+		}
+		hs, err := newHS(k)
 		if err != nil {
 			return fail(err)
 		}
@@ -496,9 +514,9 @@ func (c *Client) buildPath(ctx context.Context, hopsKeys []ed25519.PublicKey) (*
 		if err != nil {
 			return fail(err)
 		}
-		hop, err := hs.Finish(r)
-		if err != nil {
-			return fail(err)
+		hop, err = hs.Finish(r)
+		if err != nil || offered && !c.checkDowngrade(k, hop) {
+			return fail(onion.ErrHandshake)
 		}
 		ci.mu.Lock()
 		ci.hops = append(ci.hops, hop)
@@ -515,6 +533,23 @@ func (c *Client) buildPath(ctx context.Context, hopsKeys []ed25519.PublicKey) (*
 		return fail(err)
 	}
 	return ci, nil
+}
+
+// checkDowngrade : a relay seen answering the hybrid handshake must keep doing
+// so (in this process); a classical answer from it is then a downgrade attempt.
+// Called only when the hybrid form was offered.
+func (c *Client) checkDowngrade(relay ed25519.PublicKey, hop *onion.Hop) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := string(relay)
+	if hop.PostQuantum() {
+		if c.pqRelays == nil {
+			c.pqRelays = map[string]bool{}
+		}
+		c.pqRelays[k] = true
+		return true
+	}
+	return !c.pqRelays[k]
 }
 
 // installCircuit remplace le circuit courant (l'ancien est fermé).
@@ -556,10 +591,12 @@ func (c *Client) circuitLoop() {
 		if ci != nil {
 			dead = ci.dead
 		}
+		renew := false
 		select {
 		case <-c.done:
 			return
 		case <-t.C:
+			renew = true
 		case <-dead:
 			if c.currentCircuit() != nil {
 				continue // déjà remplacé (RenewCircuit)
@@ -567,7 +604,14 @@ func (c *Client) circuitLoop() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		if nc, err := c.buildCircuit(ctx); err == nil {
-			c.installCircuit(nc)
+			if renew || c.currentCircuit() == nil {
+				c.installCircuit(nc)
+			} else {
+				// replaced while we were rebuilding (RenewCircuit): keep that one,
+				// requests in flight on it would be lost
+				nc.kill()
+				_ = c.conn.Send(&wire.Frame{T: wire.TCircDestroy, H: wire.Header{Circ: nc.id}})
+			}
 		}
 		cancel()
 	}
@@ -603,7 +647,7 @@ func (c *Client) onCircuitFrame(f *wire.Frame) {
 	switch f.T {
 	case wire.TCircCreated:
 		select {
-		case ci.ctl <- f.Data:
+		case ci.ctl <- append(append([]byte(nil), f.Data...), f.H.Onion...):
 		default:
 		}
 	case wire.TCircDestroy:
@@ -670,6 +714,24 @@ func (c *Client) CircuitKeys() []ed25519.PublicKey {
 
 // Anonymous : vrai si les demandes passent par un circuit actif.
 func (c *Client) Anonymous() bool { return c.opt.Anonymous && c.currentCircuit() != nil }
+
+// CircuitPostQuantumHops : hops of the active circuit keyed by the hybrid
+// post-quantum handshake (X25519 + ML-KEM-1024).
+func (c *Client) CircuitPostQuantumHops() int {
+	ci := c.currentCircuit()
+	if ci == nil {
+		return 0
+	}
+	ci.mu.Lock()
+	defer ci.mu.Unlock()
+	n := 0
+	for _, h := range ci.hops {
+		if h.PostQuantum() {
+			n++
+		}
+	}
+	return n
+}
 
 // CircuitHops : nombre de relais du circuit actif (0 sans circuit).
 func (c *Client) CircuitHops() int {

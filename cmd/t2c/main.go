@@ -223,7 +223,7 @@ func runSetup(enable bool, args []string) {
 		fmt.Println("CA:", err)
 		os.Exit(1)
 	}
-	rep := sysint.Setup(dir, ca.CertPEMPath(), assohttps.Nick(), fmt.Sprintf("127.0.0.1:%d", *port))
+	rep := sysint.Setup(dir, ca.CertPEMPath(), ca.Nick(), fmt.Sprintf("127.0.0.1:%d", *port))
 	for _, l := range rep.CA {
 		fmt.Println("[ok] CA :", l)
 	}

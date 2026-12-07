@@ -57,7 +57,7 @@ func LoadOrCreate() (*CA, error) {
 		// Ancienne CA (autre nom, ou sans Name Constraints .t2c) → on la remplace.
 		// La clé de l'ancienne est supprimée : même restée « de confiance » dans un
 		// navigateur, elle ne peut plus rien signer.
-		if c.cert.Subject.CommonName != caCN || !constrainedToT2C(c.cert) {
+		if !isCAName(c.cert.Subject.CommonName) || !constrainedToT2C(c.cert) {
 			_ = os.Remove(certPath)
 			_ = os.Remove(keyPath)
 			_ = os.Remove(filepath.Join(dir, ".trusted-v1"))
@@ -74,11 +74,16 @@ func create(dir, certPath, keyPath string) (*CA, error) {
 		return nil, err
 	}
 	serial, _ := rand.Int(rand.Reader, big.NewInt(1<<62))
+	// Unique name per install: browsers match issuers by subject, so two local
+	// CAs with the same name (old install, reinstall) break verification
+	// ("invalid signature" in Firefox).
+	var id [4]byte
+	_, _ = rand.Read(id[:])
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
 			Organization: []string{caOrg},
-			CommonName:   caCN,
+			CommonName:   caCN + " " + hex.EncodeToString(id[:]),
 		},
 		NotBefore:             time.Now().Add(-1 * time.Hour),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
@@ -171,8 +176,21 @@ func (c *CA) ExportInstallFile(dest string) error {
 	return os.WriteFile(dest, pem, 0644)
 }
 
-// Nick is the NSS nickname for Firefox import.
-func Nick() string { return caCN }
+// Nick : NSS nickname / keychain label of this CA (its own common name).
+func (c *CA) Nick() string {
+	if c == nil || c.cert == nil {
+		return caCN
+	}
+	return c.cert.Subject.CommonName
+}
+
+// BaseName : prefix shared by every local CA of T2C Phantom, old or new.
+func BaseName() string { return caCN }
+
+// isCAName : "tutodecode CA" (older installs) or "tutodecode CA <id>".
+func isCAName(cn string) bool {
+	return cn == caCN || strings.HasPrefix(cn, caCN+" ")
+}
 
 // Org returns the expected organization name ("tutodecode").
 func Org() string { return caOrg }
@@ -190,7 +208,7 @@ func (c *CA) IsTutodecodeCA() bool {
 			break
 		}
 	}
-	return orgOK && strings.EqualFold(cn, caCN)
+	return orgOK && isCAName(cn)
 }
 
 // FingerprintSHA256 of the local CA cert.

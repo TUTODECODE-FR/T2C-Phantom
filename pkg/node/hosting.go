@@ -56,6 +56,11 @@ func (h Hosting) relayOn() bool { return h.HiddenRelay == nil || *h.HiddenRelay 
 func (h Hosting) entryVolunteersOn() bool {
 	return h.AnonMode != peerclient.ModeMaximal && (h.EntryVolunteers == nil || *h.EntryVolunteers)
 }
+
+// relayExitOn : sortie de circuit activée par défaut, pour que chaque membre
+// renforce le réseau. Une sortie voit les demandes (sous un pseudonyme jetable),
+// jamais l'adresse du demandeur ; le client refuse tout catalogue tronqué et
+// n'utilise une sortie bénévole qu'après MinExitAge (anti-Sybil).
 func (h Hosting) relayExitOn() bool { return h.RelayExit == nil || *h.RelayExit }
 
 const (
@@ -361,12 +366,10 @@ func (n *Node) learnRelays(ctx context.Context, c *peerclient.Client) bool {
 	if err != nil {
 		return false
 	}
-	var urls []string
-	if cat.Relays != nil {
-		urls = keyedRelays(cat.Relays.Relays)
+	if cat.Relays != nil { // sans liste dans ce catalogue : on garde la dernière connue
+		b, _ := json.Marshal(keyedRelays(cat.Relays.Relays))
+		_ = os.WriteFile(n.relaysPath(), b, 0o600)
 	}
-	b, _ := json.Marshal(urls)
-	_ = os.WriteFile(n.relaysPath(), b, 0o600)
 	n.learnEntries(ctx, c, cat)
 	return true
 }

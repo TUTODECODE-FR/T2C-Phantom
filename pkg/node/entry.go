@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"t2c/pkg/securerand"
 	"time"
 
@@ -49,7 +48,7 @@ type entriesDoc struct {
 func (n *Node) entriesPath() string { return filepath.Join(n.cfg.DataDir, "entries.json") }
 
 func volunteerURL(u string) bool {
-	return len(u) <= trust.MaxVolunteerURL && (strings.HasPrefix(u, "ws://") || strings.HasPrefix(u, "wss://"))
+	return trust.SecureVolunteerURL(u)
 }
 
 // learnEntries retient les relais d'entrée bénévoles de l'annuaire signé.

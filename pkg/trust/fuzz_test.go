@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"filippo.io/mldsa"
 )
 
 // Documents signés reçus des relais : aucune entrée forgée ne doit passer la
 // vérification sans la clé racine, ni faire paniquer l'analyse.
 var fuzzRoot, fuzzRootPriv, _ = ed25519.GenerateKey(nil)
+
+// fuzzPQ : ML-DSA-87 root key of the hybrid seeds (sig_pq, pq_key).
+var fuzzPQ, _ = mldsa.GenerateKey(mldsa.MLDSA87())
 
 func fuzzSeeds(f *testing.F) {
 	now := time.Now()
@@ -29,6 +34,24 @@ func fuzzSeeds(f *testing.F) {
 		b, _ := json.Marshal(v)
 		f.Add(b)
 	}
+	// hybrid versions of the same documents (sig_pq, delegation pq_key)
+	_, svc, _ := ed25519.GenerateKey(nil)
+	d, _ := NewHybridDelegation(fuzzRootPriv, fuzzPQ, svc.Public().(ed25519.PublicKey), fuzzPQ.PublicKey(), time.Hour, ScopePolicy)
+	hp := *p
+	_ = hp.SignDelegated(svc, d)
+	_ = hp.SignPQ(fuzzPQ)
+	hcat, hrl, hvn, hrr := *cat, *rl, *vn, *rr
+	_ = hcat.Sign(fuzzRootPriv)
+	_ = hcat.SignPQ(fuzzPQ)
+	_ = hrl.SignPQ(fuzzPQ)
+	_ = hvn.SignPQ(fuzzPQ)
+	_ = hrr.SignPQ(fuzzPQ)
+	hcat.Relays, hcat.Policy, hcat.Versions, hcat.RelayRelease = &hrl, &hp, &hvn, &hrr
+	for _, v := range []any{&hcat, &hrl, &hp, &hvn, &hrr} {
+		b, _ := json.Marshal(v)
+		f.Add(b)
+	}
+	f.Add([]byte(`{"version":1,"sig_pq":"00","relays":{"version":1,"relays":["hidden:x"],"sig_pq":"zz"},"policy":{"deleg":{"scopes":["policy"],"pq_key":"00","sig_pq":"00"}}}`))
 	f.Add([]byte(`{"version":1,"relays":{"version":1,"relays":["hidden:x"],"revoked":["zz"]},"policy":{"deleg":{"scopes":["policy"]}}}`))
 }
 
@@ -103,6 +126,38 @@ func FuzzRelayReleaseVerify(f *testing.F) {
 				}
 			}
 			_ = r.Includes(fuzzRoot)
+		}
+	})
+}
+
+// FuzzHybridCatalogVerify : with the PQ root key configured, a forged or
+// altered sig_pq / pq_key is never accepted, and with RequirePQ every
+// accepted document is hybrid.
+func FuzzHybridCatalogVerify(f *testing.F) {
+	fuzzSeeds(f)
+	_, other, _ := ed25519.GenerateKey(nil)
+	setPQ(f, fuzzPQ.PublicKey(), false)
+	f.Fuzz(func(t *testing.T, b []byte) {
+		for _, require := range []bool{false, true} {
+			RequirePQ = require
+			var c Catalog
+			if json.Unmarshal(b, &c) != nil {
+				return
+			}
+			if c.Verify(other.Public().(ed25519.PublicKey)) == nil {
+				t.Fatal("catalogue accepté sous une racine inconnue")
+			}
+			if c.Verify(fuzzRoot) != nil {
+				continue
+			}
+			msg, _ := c.tbs()
+			if c.SigPQ != "" && verifyPQ(fuzzPQ.PublicKey(), msg, c.SigPQ) != nil {
+				t.Fatal("sig_pq invalide acceptée")
+			}
+			if require && (c.SigPQ == "" || c.Relays != nil && c.Relays.SigPQ == "" || c.Policy != nil && c.Policy.SigPQ == "" ||
+				c.Versions != nil && c.Versions.SigPQ == "" || c.RelayRelease != nil && c.RelayRelease.SigPQ == "") {
+				t.Fatal("document classique accepté avec RequirePQ")
+			}
 		}
 	})
 }

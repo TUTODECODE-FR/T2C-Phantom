@@ -166,9 +166,20 @@ Un adversaire qui observe à la fois l'entrée et la sortie d'un circuit peut re
 
 **Et Cloudflare ?** Il est prévu devant le relais principal (le VPS ne verrait plus les adresses IP), mais **n'est pas encore en place** : aujourd'hui, le VPS et son hébergeur voient l'adresse de ceux qui entrent par lui. Une fois en place, Cloudflare verra ton IP et, en mode anonyme, seulement des cellules chiffrées (taille et rythme). Si personne d'autre que toi ne doit connaître ton IP, passe par un VPN ou Tor avant T2C Phantom.
 
-**Un observateur peut-il deviner mon activité en regardant le trafic ?** C'est plus difficile en mode anonyme : toutes les cellules ont l'une de 4 tailles fixes (remplissage aléatoire), des cellules leurres circulent, et le relais de sortie ajoute un délai aléatoire. Mais un adversaire qui observe à la fois l'entrée et la sortie d'un circuit garde des moyens de corrélation : la diversité des opérateurs de relais reste la meilleure protection.
+**Un observateur peut-il deviner mon activité en regardant le trafic ?** C'est plus difficile en mode anonyme : toutes les cellules ont l'une de 4 tailles fixes (remplissage aléatoire), des cellules leurres circulent, et le relais de sortie ajoute un délai aléatoire. Pour chaque page, l'application arrondit aussi le nombre de morceaux demandés à 1, 2, 4, 8… en ajoutant de faux morceaux du même site, mélangés aux vrais : le relais d'entrée ne voit qu'une tranche de taille, pas le nombre exact (au plus deux fois plus de données, au premier chargement seulement). Mais un adversaire qui observe à la fois l'entrée et la sortie d'un circuit garde des moyens de corrélation : la diversité des opérateurs de relais reste la meilleure protection.
 
 T2C Phantom ne promet pas un anonymat absolu : son objectif est de **protéger ton adresse IP** et de **garantir l'authenticité des sites**, avec un mode anonyme qui sépare ton adresse (vue à l'entrée) de ce que tu consultes (vu à la sortie). Limites connues (WebRTC, liens vers le web ouvert…) : [SECURITY.md](SECURITY.md).
+
+<a id="ce-que-phantom-ne-protege-pas"></a>**Ce que T2C Phantom ne protège pas :**
+- **Le fait que tu utilises T2C Phantom.** Ton fournisseur d'accès voit que tu te connectes à un relais T2C, même s'il ne voit pas ce que tu consultes.
+- **Un adversaire qui voit les deux bouts.** Un acteur capable d'observer à la fois l'entrée et la sortie d'un circuit, ou qui contrôle plusieurs relais, peut relier ton IP à tes demandes par le moment et le volume du trafic. Le relais d'entrée peut aussi estimer la taille de ce que tu télécharges, et donc parfois deviner un site connu.
+- **Hors mode anonyme**, le relais d'entrée voit ton IP **et** tes demandes. En mode Maximal, l'association tient l'entrée et la sortie.
+- **Ton navigateur et ton comportement** : WebRTC, liens et ressources vers le web ouvert, cookies, empreinte du navigateur, identifiants que tu tapes sur un site, fichiers que tu ouvres hors du navigateur.
+- **Un ordinateur déjà compromis** (logiciel espion, extension malveillante) : il voit tout avant le chiffrement.
+- **L'avenir quantique** : les échanges de clés actuels (X25519) pourraient être déchiffrés plus tard par un ordinateur quantique à partir d'un trafic enregistré aujourd'hui. La migration vers des algorithmes hybrides post-quantiques (ML-KEM, ML-DSA) est en cours.
+- **Ce que publie un site** : T2C Phantom garantit qu'un site vient bien de son auteur, pas que son contenu est vrai ou sans danger.
+
+Si ta sécurité physique dépend de ton anonymat, combine T2C Phantom avec Tor ou un système comme Tails, et n'utilise jamais ton identité réelle sur un site `.t2c`.
 
 **Un bénévole peut-il me servir un site piégé ?** Non : chaque morceau est comparé à l'empreinte signée par TUTODECODE ; un morceau modifié est rejeté, le bénévole est banni et signalé.
 
@@ -202,6 +213,27 @@ T2C Phantom ne promet pas un anonymat absolu : son objectif est de **protéger t
 <img src="https://raw.githubusercontent.com/TUTODECODE-FR/T2DECODE/main/assets/separator.svg" width="100%" height="4">
 
 ## Soutenir le projet
+
+### La meilleure aide : activer le bénévolat
+
+Si tu le souhaites, active **Bénévolat** dans l'application (interrupteur de la section du même nom). C'est la façon la plus utile de soutenir T2C Phantom : chaque bénévole rend le réseau plus rapide, plus résistant aux pannes et plus difficile à censurer. Avec seulement les relais de l'association, la panne d'un serveur peut suffire à bloquer tout le monde ; avec des centaines de bénévoles, les sites restent disponibles.
+
+**Ce que ça te coûte : rien en argent.** Concrètement :
+
+| Ressource | Par défaut | Réglable |
+|---|---|---|
+| Espace disque (copies chiffrées des sites que tu acceptes) | 2 Go au plus | oui |
+| Envoi vers les autres membres | 1 Mo/s au plus | oui |
+| Relais caché (cellules chiffrées des autres) | 128 Ko/s au plus | oui, ou désactivable |
+| Électricité, batterie | un peu, seulement quand l'application est ouverte | — |
+
+**Ce que tu ne risques pas** : tu ne sers que du contenu **signé par TUTODECODE**, jamais du web ouvert ; une copie modifiée n'est jamais servie ; les autres membres ne voient qu'une clé pseudonyme. Les relais officiels de l'association, eux, voient ton adresse IP, comme pour toute connexion. Si tu deviens aussi sortie de circuit, tu transmets des demandes de pages `.t2c` sous un pseudonyme jetable, sans jamais connaître l'adresse de celui qui demande.
+
+**Ce que ça apporte** : tu permets à quelqu'un, peut-être dans une école sans moyens ou dans un pays où l'accès au savoir est surveillé, d'apprendre l'informatique sans être pisté. C'est l'esprit du projet : un réseau qui tient grâce à ceux qui l'utilisent, pas grâce au portefeuille d'un seul.
+
+Tu peux l'arrêter à tout moment : tes copies sont alors supprimées.
+
+### Soutenir l'association
 
 T2C-Phantom et T2DECODE sont développés de manière indépendante et à but non lucratif. Si vous appréciez notre démarche d'éducation souveraine et sans traçage, vous pouvez soutenir notre association loi 1901 :
 

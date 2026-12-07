@@ -20,10 +20,8 @@ func installCA(r *Report, certPath string, der []byte, nick string) {
 	}
 	fp := fpSHA256(der)
 	for _, db := range nssDBs(true) {
-		if !nssHas(bin, db, nick, fp) {
-			if err := nssInstall(bin, db, certPath, nick); err != nil {
-				r.errf("NSS %s : %v", db, err)
-			}
+		if err := nssEnsure(bin, db, certPath, nick, fp); err != nil {
+			r.errf("NSS %s : %v", db, err)
 		}
 	}
 	r.CA = append(r.CA, caLocations(der, nick)...)

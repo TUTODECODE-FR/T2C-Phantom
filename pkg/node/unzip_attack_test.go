@@ -31,12 +31,14 @@ func mkzip(t *testing.T, entries map[string]string, mode map[string]os.FileMode)
 // Archives piégées : rien ne doit être écrit hors du dossier du site.
 func TestUnzipAttacks(t *testing.T) {
 	cases := map[string][]byte{
-		"remontée ../":           mkzip(t, map[string]string{"../evil.txt": "x"}, nil),
-		"remontée profonde":      mkzip(t, map[string]string{"a/../../../evil.txt": "x"}, nil),
-		"chemin absolu":          mkzip(t, map[string]string{"/tmp/t2c-evil.txt": "x"}, nil),
-		"antislash Windows":      mkzip(t, map[string]string{`..\evil.txt`: "x"}, nil),
-		"lien symbolique":        mkzip(t, map[string]string{"lien": "/etc/passwd"}, map[string]os.FileMode{"lien": os.ModeSymlink | 0o777}),
-		"bombe de décompression": mkzip(t, map[string]string{"bombe.bin": strings.Repeat("\x00", 600<<20)}, nil),
+		"remontée ../":            mkzip(t, map[string]string{"../evil.txt": "x"}, nil),
+		"remontée profonde":       mkzip(t, map[string]string{"a/../../../evil.txt": "x"}, nil),
+		"chemin absolu":           mkzip(t, map[string]string{"/tmp/t2c-evil.txt": "x"}, nil),
+		"antislash Windows":       mkzip(t, map[string]string{`..\evil.txt`: "x"}, nil),
+		"flux NTFS (deux-points)": mkzip(t, map[string]string{"index.html:cache": "x"}, nil),
+		"lecteur Windows":         mkzip(t, map[string]string{"C:evil.txt": "x"}, nil),
+		"lien symbolique":         mkzip(t, map[string]string{"lien": "/etc/passwd"}, map[string]os.FileMode{"lien": os.ModeSymlink | 0o777}),
+		"bombe de décompression":  mkzip(t, map[string]string{"bombe.bin": strings.Repeat("\x00", 600<<20)}, nil),
 	}
 	for name, data := range cases {
 		parent := t.TempDir()

@@ -153,14 +153,13 @@ func relayURL() string {
 }
 
 func (d *Dashboard) handleConfig(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-	_, err := net.DefaultResolver.LookupHost(ctx, gatewayHost)
+	// pas de résolution DNS ici : elle révélerait l'usage de T2C au résolveur
+	st, running := d.status()
 	writeJSON(w, map[string]any{
 		"gatewayHost":      gatewayHost,
 		"gatewayIP":        "relais",
 		"gatewayMultiaddr": relayURL(), // champ « adresse du relais » de l'interface
-		"cloudflareReady":  err == nil,
+		"cloudflareReady":  running && st.Connected,
 		"proxyPort":        proxyPort,
 		"tld":              ".t2c",
 		"tldCourses":       ".tdc",
@@ -418,12 +417,14 @@ func (d *Dashboard) handleAssoSites(w http.ResponseWriter, r *http.Request) {
 	}
 	fp, _ := localCAFingerprint()
 	var installedIn []string
+	nick := assohttps.BaseName()
 	if ca, err := assohttps.LoadOrCreate(); err == nil {
-		installedIn = sysint.Status(ca.CertPEMPath(), assohttps.Nick(), "").CA
+		nick = ca.Nick()
+		installedIn = sysint.Status(ca.CertPEMPath(), nick, "").CA
 	}
 	writeJSON(w, map[string]any{
 		"sites": sites, "count": len(sites),
-		"caDownload": "/api/asso-ca.crt", "caFilename": "tutodecode-ca.crt", "caNick": assohttps.Nick(),
+		"caDownload": "/api/asso-ca.crt", "caFilename": "tutodecode-ca.crt", "caNick": nick,
 		"serverCAFingerprint": fp, "serverCADisplay": fp != "",
 		"caInstalled":   len(installedIn) > 0,
 		"caInstalledIn": installedIn,
@@ -444,14 +445,14 @@ func (d *Dashboard) handleSetup(w http.ResponseWriter, r *http.Request) {
 	dataDir, addr := utils.GetT2CDataDir(), fmt.Sprintf("127.0.0.1:%d", proxyPort)
 	switch r.Method {
 	case http.MethodGet:
-		st := sysint.Status(ca.CertPEMPath(), assohttps.Nick(), addr)
+		st := sysint.Status(ca.CertPEMPath(), ca.Nick(), addr)
 		writeJSON(w, map[string]any{"enabled": sysint.Enabled(dataDir), "status": st})
 	case http.MethodPost:
 		if os.Getenv("T2C_NO_BROWSER_SETUP") != "" {
 			writeJSON(w, map[string]any{"ok": false, "error": "configuration désactivée (T2C_NO_BROWSER_SETUP)"})
 			return
 		}
-		rep := sysint.Setup(dataDir, ca.CertPEMPath(), assohttps.Nick(), addr)
+		rep := sysint.Setup(dataDir, ca.CertPEMPath(), ca.Nick(), addr)
 		writeJSON(w, map[string]any{"ok": len(rep.CA) > 0, "report": rep})
 	case http.MethodDelete:
 		err := sysint.Disable(dataDir)
