@@ -36,7 +36,7 @@ type RelayKey struct {
 // CircuitLife : durée d'un circuit avant d'en bâtir un nouveau (nouveau pseudonyme).
 const CircuitLife = 10 * time.Minute
 
-var ErrNoCircuit = errors.New("anonymat : circuit indisponible")
+var ErrNoCircuit = errors.New("anonymat : circuit indisponible (il faut au moins deux relais joignables, officiels ou de membres) ; nouvel essai automatique")
 
 type circuit struct {
 	id   uint64

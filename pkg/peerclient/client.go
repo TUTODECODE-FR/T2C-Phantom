@@ -187,6 +187,9 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 		ci, err := c.buildCircuit(ctx)
 		if err != nil {
 			_ = c.Close()
+			if !errors.Is(err, ErrNoCircuit) {
+				err = fmt.Errorf("%w (%v)", ErrNoCircuit, err)
+			}
 			return nil, err
 		}
 		c.installCircuit(ci)
