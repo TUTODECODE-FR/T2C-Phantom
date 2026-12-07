@@ -18,7 +18,6 @@ import (
 	"errors"
 	mrand "math/rand/v2"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -147,6 +146,13 @@ const (
 // relais créés d'un coup ne pèse presque rien pendant des semaines).
 const RampVolunteer = 14 * 24 * time.Hour
 
+// MinExitAge : ancienneté minimale d'un bénévole pour servir de sortie (une
+// sortie voit les demandes : un nœud Sybil tout neuf ne doit pas l'être).
+const MinExitAge = 7 * 24 * time.Hour
+
+// canExit : bénévole qui accepte la sortie et assez ancien pour la tenir.
+func (v volRelay) canExit(now time.Time) bool { return v.exit && now.Sub(v.since) >= MinExitAge }
+
 type volRelay struct {
 	key    ed25519.PublicKey
 	family string
@@ -209,10 +215,14 @@ func (c *Client) buildCircuit(ctx context.Context) (*circuit, error) {
 		return nil, false
 	}
 	if mode != ModeMaximal {
-		if v2, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.exit }); ok {
+		if v2, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.canExit(now) }); ok {
 			// un bénévole au milieu ne joint qu'un bénévole PUBLIC (connexion à la
-			// demande) : une sortie cachée n'est reliée qu'aux relais officiels
-			v1, ok := pickWeighted(vs, now, func(v volRelay) bool { return !v.key.Equal(v2.key) && v.family != v2.family })
+			// demande) : une sortie cachée n'est reliée qu'aux relais officiels.
+			// Le milieu doit lui-même être public : un relais caché (app d'un
+			// membre ordinaire) qui se connecterait à v2 lui donnerait son IP.
+			v1, ok := pickWeighted(vs, now, func(v volRelay) bool {
+				return v.url != "" && !v.key.Equal(v2.key) && v.family != v2.family
+			})
 			if ok && v2.url != "" {
 				if ci, ok := try([]ed25519.PublicKey{entry, v1.key, v2.key}, v1, v2); ok {
 					return ci, nil
@@ -248,7 +258,7 @@ func (c *Client) buildFromVolunteerEntry(ctx context.Context, official []ed25519
 	now := time.Now()
 	other := func(v volRelay) bool { return !v.key.Equal(entry) && (fam == "" || v.family != fam) }
 	if mode != ModeMaximal {
-		y, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.exit && other(v) })
+		y, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.canExit(now) && other(v) })
 		if ok {
 			if x, ok := pickWeighted(vs, now, func(v volRelay) bool {
 				return v.url != "" && other(v) && !v.key.Equal(y.key) && v.family != y.family
@@ -369,7 +379,7 @@ func (c *Client) volunteers(ctx context.Context) []volRelay {
 			for _, e := range vl.Volunteers {
 				if pk, err := trust.ParsePublicKey(e.Key); err == nil {
 					v := volRelay{key: pk, family: e.Family, since: time.Unix(e.Since, 0), exit: e.Exit}
-					if strings.HasPrefix(e.URL, "ws://") || strings.HasPrefix(e.URL, "wss://") {
+					if trust.SecureVolunteerURL(e.URL) {
 						v.url = e.URL
 					}
 					out = append(out, v)

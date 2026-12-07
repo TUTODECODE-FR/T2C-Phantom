@@ -153,14 +153,13 @@ func relayURL() string {
 }
 
 func (d *Dashboard) handleConfig(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-	_, err := net.DefaultResolver.LookupHost(ctx, gatewayHost)
+	// pas de résolution DNS ici : elle révélerait l'usage de T2C au résolveur
+	st, running := d.status()
 	writeJSON(w, map[string]any{
 		"gatewayHost":      gatewayHost,
 		"gatewayIP":        "relais",
 		"gatewayMultiaddr": relayURL(), // champ « adresse du relais » de l'interface
-		"cloudflareReady":  err == nil,
+		"cloudflareReady":  running && st.Connected,
 		"proxyPort":        proxyPort,
 		"tld":              ".t2c",
 		"tldCourses":       ".tdc",
