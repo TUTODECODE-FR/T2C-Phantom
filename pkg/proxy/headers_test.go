@@ -31,7 +31,7 @@ func TestSiteSecurityHeaders(t *testing.T) {
 		s.serveSite(rec, httptest.NewRequest("GET", u, nil), "tutodecode.t2c")
 		h := rec.Header()
 		csp := h.Get("Content-Security-Policy")
-		if h.Get("Referrer-Policy") != "no-referrer" || h.Get("X-Content-Type-Options") != "nosniff" || csp == "" {
+		if h.Get("Referrer-Policy") != "same-origin" || h.Get("X-Content-Type-Options") != "nosniff" || csp == "" {
 			t.Fatalf("%s : en-têtes manquants %v", u, h)
 		}
 		for _, d := range []string{"default-src", "connect-src", "img-src", "font-src", "media-src", "frame-src", "form-action", "base-uri", "object-src 'none'"} {
@@ -97,6 +97,36 @@ func TestCrossSiteProbeRefused(t *testing.T) {
 		}
 		if rec.Header().Get("Content-Security-Policy") == "" {
 			t.Fatalf("%s : refus sans CSP", c.name)
+		}
+	}
+	// http:// (pas de Sec-Fetch-*) : une page du web ouvert sans référent
+	const ua = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+	plain := []struct {
+		name string
+		hdr  map[string]string
+		deny bool
+	}{
+		{"image sans référent (http)", map[string]string{"User-Agent": ua, "Accept": "image/avif,image/webp,*/*"}, true},
+		{"script sans référent (http)", map[string]string{"User-Agent": ua, "Accept": "*/*"}, true},
+		{"image de la même page .t2c (http)", map[string]string{"User-Agent": ua, "Referer": "http://tutodecode.t2c/index.html"}, false},
+		{"navigation tapée (http)", map[string]string{"User-Agent": ua, "Upgrade-Insecure-Requests": "1"}, false},
+		{"T2DECODE (http)", map[string]string{"User-Agent": "Dart/3.9 (dart:io)"}, false},
+		{"curl (http)", map[string]string{"User-Agent": "curl/8.7.1"}, false},
+	}
+	for _, c := range plain {
+		cs := &countingSites{}
+		s := &Server{Node: cs}
+		req := httptest.NewRequest("GET", "http://tutodecode.t2c/logo.png", nil)
+		for k, v := range c.hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		s.serveSite(rec, req, "tutodecode.t2c")
+		if denied := rec.Code == http.StatusForbidden; denied != c.deny {
+			t.Fatalf("%s : HTTP %d", c.name, rec.Code)
+		}
+		if c.deny && cs.calls.Load() != 0 {
+			t.Fatalf("%s : le réseau a été sollicité avant le refus", c.name)
 		}
 	}
 	// la page de refus d'un lien ne mène qu'à la même origine

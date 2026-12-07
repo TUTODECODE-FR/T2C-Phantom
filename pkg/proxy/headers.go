@@ -30,11 +30,12 @@ const SiteCSP = "default-src 'self' *.t2c; " +
 	"form-action 'self' *.t2c; " +
 	"frame-ancestors 'self' *.t2c"
 
-// setSiteHeaders : en-têtes de sécurité de chaque réponse .t2c (aucun
-// référent envoyé, à personne).
+// setSiteHeaders : en-têtes de sécurité de chaque réponse .t2c. Référent
+// envoyé seulement à la même origine (jamais à un autre site) : en http://,
+// c'est lui qui distingue les ressources d'une page .t2c d'une sonde.
 func setSiteHeaders(h http.Header) {
 	h.Set("Content-Security-Policy", SiteCSP)
-	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=()")
@@ -62,9 +63,11 @@ func isT2CURL(s string) bool {
 //     mesurable par la page d'origine ; c'est aussi le cas d'un lien entre
 //     deux sites .t2c, qui n'envoient pas de référent à une autre origine.
 //
-// En http://, le navigateur n'envoie pas Sec-Fetch-* : seuls Origin et
-// Referer servent, et une page peut supprimer son propre référent ; la
-// protection n'est donc complète qu'en https:// (voir SECURITY.md).
+// En http://, le navigateur n'envoie pas Sec-Fetch-* et une page du web
+// ouvert peut supprimer son propre référent (<img referrerpolicy=no-referrer>).
+// Une requête de navigateur en http:// qui n'est ni une navigation ni issue
+// d'une page .t2c (référent même origine, voir setSiteHeaders) est donc
+// refusée : voir plainHTTPProbe.
 func crossSiteProbe(r *http.Request) bool {
 	t2cOrigin := false
 	if o := r.Header.Get("Origin"); o != "" {
@@ -82,7 +85,25 @@ func crossSiteProbe(r *http.Request) bool {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" && !t2cOrigin {
 		return !(r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document")
 	}
-	return false
+	return !t2cOrigin && plainHTTPProbe(r)
+}
+
+// plainHTTPProbe : requête http:// d'un navigateur, sans Sec-Fetch-*, qui
+// n'est pas une navigation (image, script, style… chargés par une page sans
+// référent). Les programmes (T2DECODE, curl) n'envoient pas un agent
+// « Mozilla/ » et gardent le http:// simple ; une page ne peut pas changer
+// l'agent d'une image, et un fetch avec en-têtes modifiés passe par une
+// requête OPTIONS portant son Origin, refusée plus haut.
+func plainHTTPProbe(r *http.Request) bool {
+	if r.TLS != nil || r.Header.Get("Sec-Fetch-Site") != "" {
+		return false
+	}
+	if !strings.HasPrefix(r.Header.Get("User-Agent"), "Mozilla/") {
+		return false
+	}
+	// navigation de la page entière (adresse tapée, lien, favori) : envoyée
+	// avec Upgrade-Insecure-Requests par Firefox et Chromium
+	return r.Header.Get("Upgrade-Insecure-Requests") != "1"
 }
 
 // refuseProbe : 403 immédiat. Pour une navigation (lien du web ouvert vers un
