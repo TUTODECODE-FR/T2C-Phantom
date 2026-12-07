@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"filippo.io/mldsa"
 )
 
 // Domaines de signature : une signature de catalogue ne peut pas être
@@ -37,6 +39,8 @@ type Catalog struct {
 	Issued  int64       `json:"issued"`
 	Sites   []SiteEntry `json:"sites"`
 	Sig     string      `json:"sig"`
+	// SigPQ : ML-DSA-87 signature of the same bytes (hybrid, see pq.go).
+	SigPQ string `json:"sig_pq,omitempty"`
 	// Heads : têtes de site (hors signature racine, chacune signée par sa clé
 	// déléguée). Appliquées par Verify ; Sites devient alors la vue effective.
 	Heads []SiteHead `json:"heads,omitempty"`
@@ -76,6 +80,7 @@ type HostsList struct {
 	Bootstrap []string    `json:"bootstrap"`       // multiaddrs infra (VPS) uniquement
 	Deleg     *Delegation `json:"deleg,omitempty"` // signée par une clé de service déléguée
 	Sig       string      `json:"sig"`
+	SigPQ     string      `json:"sig_pq,omitempty"` // hybride, voir pq.go
 }
 
 // Ticket : autorisation signée pour qu'un pair héberge une version d'un site.
@@ -125,23 +130,49 @@ func verify(pub ed25519.PublicKey, domain string, unsigned any, sigHex string) e
 
 // Chaque type signe une copie de lui-même avec Sig vide.
 
+// tbs : signed bytes (same for Ed25519 and ML-DSA): root-signed sites only.
+func (c *Catalog) tbs() ([]byte, error) {
+	u := *c
+	u.Sig, u.SigPQ, u.Heads, u.Relays, u.Policy, u.Versions, u.RelayRelease, u.base = "", "", nil, nil, nil, nil, nil, nil
+	u.Sites = c.Base()
+	return payload(domCatalog, u)
+}
+
 func (c *Catalog) Sign(priv ed25519.PrivateKey) error {
 	c.base = nil
-	u := *c
-	u.Sig, u.Heads, u.Relays, u.Policy, u.Versions, u.RelayRelease = "", nil, nil, nil, nil, nil
-	s, err := sign(priv, domCatalog, u)
-	c.Sig = s
+	msg, err := c.tbs()
+	if err != nil {
+		c.Sig = ""
+		return err
+	}
+	c.Sig = signEd(priv, msg)
+	return nil
+}
+
+// SignPQ adds the ML-DSA-87 part of the hybrid signature (root PQ key), after
+// Sign. The embedded documents (relays, policy…) are signed separately.
+func (c *Catalog) SignPQ(sk *mldsa.PrivateKey) (err error) {
+	c.base = nil
+	msg, err := c.tbs()
+	if err == nil {
+		c.SigPQ, err = signPQ(sk, msg)
+	}
 	return err
 }
 
 func (c *Catalog) Verify(pub ed25519.PublicKey) error {
-	u := *c
-	u.Sig, u.Heads, u.Relays, u.Policy, u.Versions, u.RelayRelease, u.base = "", nil, nil, nil, nil, nil, nil
-	u.Sites = c.Base()
-	if err := verify(pub, domCatalog, u, c.Sig); err != nil {
+	rs, err := rootSigner(pub)
+	if err != nil {
 		return err
 	}
-	for _, s := range u.Sites {
+	msg, err := c.tbs()
+	if err != nil {
+		return err
+	}
+	if err := hybridVerify(rs, msg, c.Sig, c.SigPQ); err != nil {
+		return err
+	}
+	for _, s := range c.Base() {
 		if !isHexHash(s.Root) || s.ID == "" {
 			return fmt.Errorf("trust: entrée de catalogue invalide %q", s.ID)
 		}
@@ -180,11 +211,28 @@ func (c *Catalog) Find(idOrAlias string) (*SiteEntry, bool) {
 	return nil, false
 }
 
-func (h *HostsList) Sign(priv ed25519.PrivateKey) error {
+func (h *HostsList) tbs() ([]byte, error) {
 	u := *h
-	u.Sig = ""
-	s, err := sign(priv, domHosts, u)
-	h.Sig = s
+	u.Sig, u.SigPQ, u.Deleg = "", "", h.Deleg.legacy()
+	return payload(domHosts, u)
+}
+
+func (h *HostsList) Sign(priv ed25519.PrivateKey) error {
+	msg, err := h.tbs()
+	if err != nil {
+		h.Sig = ""
+		return err
+	}
+	h.Sig = signEd(priv, msg)
+	return nil
+}
+
+// SignPQ : ML-DSA-87 part (root PQ key, or the service PQ key of h.Deleg).
+func (h *HostsList) SignPQ(sk *mldsa.PrivateKey) (err error) {
+	msg, err := h.tbs()
+	if err == nil {
+		h.SigPQ, err = signPQ(sk, msg)
+	}
 	return err
 }
 
@@ -196,13 +244,15 @@ func (h *HostsList) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error 
 
 // Verify : root = clé racine. Accepte la racine ou une clé de service déléguée (portée hosts).
 func (h *HostsList) Verify(root ed25519.PublicKey) error {
-	k, err := signerKey(root, h.Deleg, ScopeHosts)
+	s, err := hybridSignerKey(root, h.Deleg, ScopeHosts, time.Now())
 	if err != nil {
 		return err
 	}
-	u := *h
-	u.Sig = ""
-	return verify(k, domHosts, u, h.Sig)
+	msg, err := h.tbs()
+	if err != nil {
+		return err
+	}
+	return hybridVerify(s, msg, h.Sig, h.SigPQ)
 }
 
 // Signer : clé de service qui a signé (hex), ou « root ».
@@ -240,9 +290,10 @@ func (h *HostsList) HostScore(peerID, root string, now time.Time) (int, bool) {
 	return 0, false
 }
 
+// Tickets stay Ed25519 only: they travel in wire frame headers (16 KiB).
 func (t *Ticket) Sign(priv ed25519.PrivateKey) error {
 	u := *t
-	u.Sig = ""
+	u.Sig, u.Deleg = "", t.Deleg.legacy()
 	s, err := sign(priv, domTicket, u)
 	t.Sig = s
 	return err
@@ -260,7 +311,7 @@ func (t *Ticket) Verify(root ed25519.PublicKey) error {
 		return err
 	}
 	u := *t
-	u.Sig = ""
+	u.Sig, u.Deleg = "", t.Deleg.legacy()
 	return verify(k, domTicket, u, t.Sig)
 }
 

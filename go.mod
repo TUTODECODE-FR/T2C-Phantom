@@ -3,6 +3,7 @@ module t2c
 go 1.26.11
 
 require (
+	filippo.io/mldsa v1.0.0
 	github.com/flynn/noise v1.1.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/prometheus/client_golang v1.23.2
