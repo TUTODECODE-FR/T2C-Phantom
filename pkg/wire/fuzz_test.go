@@ -13,6 +13,10 @@ func FuzzDecode(f *testing.F) {
 		{T: TData, H: Header{Q: 7, Kind: KindCatalog}, Data: []byte("{}")},
 		{T: TCircCell, H: Header{Circ: 3}, Data: bytes.Repeat([]byte{1}, 512)},
 		{T: TCircCreate, H: Header{Circ: 5, Onion: append([]byte{2}, make([]byte, 1568)...)}, Data: make([]byte, 32)},
+		// session hybride entre pairs : offre (msg1 Noise ≈ 2217 o) et réponse
+		// (msg2 = e ‖ chiffré de 0x02 ‖ ct ML-KEM-1024), opaques pour le relais
+		{T: TFwd, H: Header{To: "p", SID: 9}, Data: bytes.Repeat([]byte{2}, 2217)},
+		{T: TFwd, H: Header{From: "p", SID: 9}, Data: bytes.Repeat([]byte{2}, 32+1+1568+16)},
 	} {
 		b, _ := Encode(fr)
 		f.Add(b)
