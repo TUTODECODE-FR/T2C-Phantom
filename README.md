@@ -69,6 +69,31 @@ Select-String -Path SHA256SUMS.txt -Pattern (Get-FileHash T2C-Phantom-Windows-am
 
 Le fichier doit être marqué `OK` (ou, sous Windows, la ligne doit s'afficher). Sinon, **ne l'ouvre pas** : retélécharge-le, un téléchargement interrompu suffit à fausser la somme.
 
+### Reconstruire un binaire soi-même (build reproductible)
+
+Les binaires en ligne de commande (`t2c`, `t2c-peer`) sont reproductibles : à partir du même code, n'importe qui obtient exactement les mêmes octets que la release. La CI le vérifie à chaque modification ([reproductible.yml](.github/workflows/reproductible.yml)). Avec la version de Go indiquée dans `go.mod`, dans deux dossiers voisins, sans aucune modification locale :
+
+```bash
+TAG=v1.2.3   # la release à vérifier
+git clone -b "$TAG" https://github.com/TUTODECODE-FR/T2C-Phantom
+git clone https://github.com/TUTODECODE-FR/T2C-Phantom-relay   # commit de main au moment de la release
+ROOT=$(grep -m1 'EXPECTED_ROOT:' T2C-Phantom/.github/workflows/release.yml | awk '{print $2}')
+cd T2C-Phantom
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+  -ldflags "-s -w -X t2c/pkg/buildinfo.Version=${TAG} -X t2c/pkg/trust.RootPubKeyHex=${ROOT}" \
+  -o t2c ./cmd/t2c
+```
+
+Compare ensuite avec le binaire publié. `SHA256SUMS.txt` porte sur les archives : vérifie d'abord l'archive (ci-dessus), extrais-la, puis compare les sommes des binaires :
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing          # l'archive est bien celle publiée
+tar xzf "t2c-cli-${TAG}-linux-amd64.tar.gz"
+sha256sum t2c "t2c-cli-${TAG}-linux-amd64/t2c"        # les deux sommes doivent être identiques
+```
+
+À savoir : les binaires macOS et Windows peuvent être signés après la construction (Apple, Azure) et la signature modifie leurs octets ; la comparaison directe vaut pour les binaires Linux (`amd64`, `arm64`). Un dossier modifié (`git status` non vide) ou une autre version de Go donne une somme différente.
+
 ## Démarrage
 
 1. **Ouvre T2C Phantom.** Un assistant te guide une seule fois : certificat limité aux `.t2c`, choix du navigateur (Firefox conseillé), proxy, puis connexion au réseau pair à pair.
