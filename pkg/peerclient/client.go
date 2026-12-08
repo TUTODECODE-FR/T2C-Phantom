@@ -19,7 +19,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/flynn/noise"
 	"github.com/gorilla/websocket"
 
 	"t2c/pkg/buildinfo"
@@ -83,6 +82,9 @@ type Client struct {
 	volAt     time.Time
 	volBad    map[string]time.Time // bénévoles qui n'ont pas répondu (évités 30 min)
 	pqRelays  map[string]bool      // relays seen answering the hybrid handshake (no fallback since)
+	pqPeers   map[string]bool      // pairs vus en session hybride (plus de repli classique depuis)
+	oldPeers  map[string]time.Time // pairs déployés sans hybride (contactés en classique jusqu'à expiration)
+	ins       map[inKey]pendingIn  // sessions hybrides acceptées, en attente de la demande (msg3)
 	policy    *trust.NetworkPolicy // consignes réseau du dernier catalogue vérifié
 	rootList  *trust.RelayList     // liste racine du dernier catalogue (clés de service révoquées)
 }
@@ -128,8 +130,7 @@ func randQ() uint64 {
 type outSession struct {
 	circ bool // demande partie par le circuit : réponse attendue par lui seul
 	peer string
-	hs   *noise.HandshakeState
-	cs   *noise.CipherState // réception (répondeur → initiateur)
+	e2e  *e2eInitiator
 	asm  responseAssembler
 	max  int
 	ch   chan outResult
@@ -565,31 +566,33 @@ func (c *Client) Report(peer, root string, i int) {
 
 // --- échanges chiffrés entre pairs ---------------------------------------------
 
-type chunkReq struct {
-	Root  string `json:"root"`
-	Index int    `json:"index"`
-}
-
-// FetchFromPeer : demande le morceau i à un bénévole (Noise IK via le VPS).
+// FetchFromPeer : demande le morceau i à un bénévole (Noise IK via le VPS,
+// session hybride post-quantique si le pair la connaît, voir e2e.go).
 // Le résultat n'est PAS vérifié ici : l'appelant le compare au manifeste.
 func (c *Client) FetchFromPeer(ctx context.Context, h wire.HostInfo, root string, i int) ([]byte, error) {
+	data, err := c.fetchFromPeer(ctx, h, chunkReq{Root: root, Index: i}, !c.legacyPeer(h.Peer))
+	if errors.Is(err, errLegacyPeer) {
+		// pair déployé sans hybride : demande classique (msg1), mémorisée un temps
+		c.markLegacyPeer(h.Peer)
+		return c.fetchFromPeer(ctx, h, chunkReq{Root: root, Index: i}, false)
+	}
+	return data, err
+}
+
+func (c *Client) fetchFromPeer(ctx context.Context, h wire.HostInfo, req chunkReq, hybrid bool) ([]byte, error) {
 	me, err := c.e2eIdentity()
 	if err != nil {
 		return nil, err
 	}
-	hs, err := newInitiator(me, h.Peer, h.NoisePub)
-	if err != nil {
-		return nil, err
-	}
-	req, _ := json.Marshal(chunkReq{Root: root, Index: i})
-	msg1, _, _, err := hs.WriteMessage(nil, req)
+	require := RequireHybridE2E || c.peerSeenPQ(h.Peer)
+	e, msg1, err := newE2EInitiator(me, h.Peer, h.NoisePub, req, hybrid || require, require)
 	if err != nil {
 		return nil, err
 	}
 	var sidb [8]byte
 	_, _ = rand.Read(sidb[:])
 	sid := binary.BigEndian.Uint64(sidb[:]) | 1
-	o := &outSession{circ: c.opt.Anonymous, peer: h.Peer, hs: hs, max: trust.ChunkSize, ch: make(chan outResult, 1)}
+	o := &outSession{circ: c.opt.Anonymous, peer: h.Peer, e2e: e, max: trust.ChunkSize, ch: make(chan outResult, 1)}
 	c.mu.Lock()
 	c.outs[sid] = o
 	c.mu.Unlock()
@@ -634,6 +637,20 @@ func (c *Client) onFwd(f *wire.Frame, viaCirc bool) {
 	if viaCirc {
 		return // personne ne nous sert par le circuit (pseudonyme jetable)
 	}
+	// demande (msg3) d'une session hybride déjà acceptée
+	if r := c.takePendingIn(f.H.From, f.H.SID); r != nil {
+		select {
+		case c.serveSem <- struct{}{}:
+			go func() {
+				defer func() { <-c.serveSem }()
+				if req, err := r.readRequest(f.Data); err == nil {
+					c.answer(f.H.From, f.H.SID, r, req)
+				}
+			}()
+		default: // surchargé : le demandeur passera à un autre bénévole
+		}
+		return
+	}
 	// sinon : nouvelle demande entrante (nous sommes bénévole)
 	if c.opt.Store == nil {
 		return
@@ -649,14 +666,16 @@ func (c *Client) onFwd(f *wire.Frame, viaCirc bool) {
 }
 
 func (c *Client) onResponsePart(sid uint64, o *outSession, data []byte) {
-	var plain []byte
-	var err error
-	if o.cs == nil {
-		var cs2 *noise.CipherState
-		plain, _, cs2, err = o.hs.ReadMessage(nil, data)
-		o.cs = cs2
-	} else {
-		plain, err = o.cs.Decrypt(nil, nil, data)
+	plain, msg3, err := o.e2e.read(data)
+	if err == nil && msg3 != nil {
+		// session hybride établie : ce pair ne pourra plus répondre en classique
+		c.markPeerPQ(o.peer)
+		go func() {
+			if err := c.sendData(&wire.Frame{T: wire.TFwd, H: wire.Header{To: o.peer, SID: sid}, Data: msg3}); err != nil {
+				c.failOut(sid, o.circ, err)
+			}
+		}()
+		return
 	}
 	if err == nil {
 		var done bool
@@ -680,20 +699,28 @@ func (c *Client) onResponsePart(sid uint64, o *outSession, data []byte) {
 
 // serve : répond à une demande chiffrée de morceau.
 func (c *Client) serve(from string, sid uint64, msg1 []byte) {
-	hs, err := newResponder(c.id, from)
+	r, req, msg2, err := e2eAccept(c.id, from, msg1, RequireHybridE2E)
 	if err != nil {
-		return
-	}
-	payload, _, _, err := hs.ReadMessage(nil, msg1)
-	if err != nil {
-		return // message non déchiffrable : on ignore
+		return // message non déchiffrable, ou offre invalide : on ignore
 	}
 	if c.opt.OnServe != nil {
 		c.opt.OnServe(from)
 	}
-	var req chunkReq
+	if msg2 != nil {
+		// hybride : la demande arrivera chiffrée sous les nouvelles clés (msg3)
+		if c.addPendingIn(from, sid, r) &&
+			c.conn.Send(&wire.Frame{T: wire.TFwd, H: wire.Header{To: from, SID: sid}, Data: msg2}) != nil {
+			c.takePendingIn(from, sid)
+		}
+		return
+	}
+	c.answer(from, sid, r, req)
+}
+
+// answer : envoie la réponse à la demande req (nil : illisible).
+func (c *Client) answer(from string, sid uint64, r *e2eResponder, req *chunkReq) {
 	resp := encodeResponse(stErr, []byte("requête invalide"))
-	if json.Unmarshal(payload, &req) == nil {
+	if req != nil {
 		if data, err := c.opt.Store.Chunk(req.Root, req.Index); err == nil {
 			resp = encodeResponse(stOK, data)
 		} else {
@@ -705,27 +732,122 @@ func (c *Client) serve(from string, sid uint64, msg1 []byte) {
 	}
 	c.upload.wait(len(resp))
 	c.served.Add(int64(len(resp)))
-	first := resp
-	if len(first) > partSize {
-		first = resp[:partSize]
-	}
-	msg2, _, cs2, err := hs.WriteMessage(nil, first)
+	parts, err := r.seal(resp)
 	if err != nil {
 		return
 	}
-	if c.conn.Send(&wire.Frame{T: wire.TFwd, H: wire.Header{To: from, SID: sid}, Data: msg2}) != nil {
-		return
-	}
-	for off := len(first); off < len(resp); off += partSize {
-		end := min(off+partSize, len(resp))
-		ct, err := cs2.Encrypt(nil, nil, resp[off:end])
-		if err != nil {
-			return
-		}
-		if c.conn.Send(&wire.Frame{T: wire.TFwd, H: wire.Header{To: from, SID: sid}, Data: ct}) != nil {
+	for _, p := range parts {
+		if c.conn.Send(&wire.Frame{T: wire.TFwd, H: wire.Header{To: from, SID: sid}, Data: p}) != nil {
 			return
 		}
 	}
+}
+
+// --- politique hybride du lien entre pairs ------------------------------------
+
+const (
+	// legacyPeerTTL : un pair répondu en classique est recontacté en classique
+	// directement (sans offre perdue) pendant ce délai, puis l'offre reprend.
+	legacyPeerTTL  = 10 * time.Minute
+	maxLegacyPeers = 1024
+	// maxPendingIn / pendingInTTL : sessions hybrides acceptées en attente de
+	// la demande (msg3), bornées en nombre et en durée.
+	maxPendingIn = 64
+	pendingInTTL = 30 * time.Second
+)
+
+type inKey struct {
+	from string
+	sid  uint64
+}
+
+type pendingIn struct {
+	r   *e2eResponder
+	exp time.Time
+}
+
+// peerSeenPQ : ce pair a déjà établi une session hybride avec nous (dans ce
+// processus) ; une réponse classique de sa part est alors un repli refusé.
+func (c *Client) peerSeenPQ(peer string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pqPeers[peer]
+}
+
+// PeerPostQuantum : vrai si une session hybride post-quantique (X25519 +
+// ML-KEM-1024) a déjà été établie avec ce pair dans ce processus.
+func (c *Client) PeerPostQuantum(peer string) bool { return c.peerSeenPQ(peer) }
+
+func (c *Client) markPeerPQ(peer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pqPeers == nil {
+		c.pqPeers = map[string]bool{}
+	}
+	c.pqPeers[peer] = true
+	delete(c.oldPeers, peer)
+}
+
+// legacyPeer : pair récemment vu sans hybride (et jamais vu en hybride).
+func (c *Client) legacyPeer(peer string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	exp, ok := c.oldPeers[peer]
+	return ok && !c.pqPeers[peer] && time.Now().Before(exp)
+}
+
+func (c *Client) markLegacyPeer(peer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	if c.oldPeers == nil || len(c.oldPeers) >= maxLegacyPeers {
+		old := c.oldPeers
+		c.oldPeers = map[string]time.Time{}
+		for p, exp := range old {
+			if now.Before(exp) && len(c.oldPeers) < maxLegacyPeers/2 {
+				c.oldPeers[p] = exp
+			}
+		}
+	}
+	c.oldPeers[peer] = now.Add(legacyPeerTTL)
+}
+
+// addPendingIn : mémorise une session hybride acceptée ; faux si la table est pleine.
+func (c *Client) addPendingIn(from string, sid uint64, r *e2eResponder) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	if c.ins == nil {
+		c.ins = map[inKey]pendingIn{}
+	}
+	if len(c.ins) >= maxPendingIn {
+		for k, p := range c.ins {
+			if !now.Before(p.exp) {
+				delete(c.ins, k)
+			}
+		}
+		if len(c.ins) >= maxPendingIn {
+			return false
+		}
+	}
+	c.ins[inKey{from, sid}] = pendingIn{r: r, exp: now.Add(pendingInTTL)}
+	return true
+}
+
+// takePendingIn : retire (usage unique) la session en attente de (from, sid).
+func (c *Client) takePendingIn(from string, sid uint64) *e2eResponder {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := inKey{from, sid}
+	p, ok := c.ins[k]
+	if !ok {
+		return nil
+	}
+	delete(c.ins, k)
+	if !time.Now().Before(p.exp) {
+		return nil
+	}
+	return p.r
 }
 
 func (c *Client) onAudit(f *wire.Frame) {
