@@ -17,11 +17,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          
+
       - name: Check DCO
         env:
           BASE_REF: ${{ github.base_ref }}
+          # auteur de la PR (compte GitHub, non falsifiable) ; dependabot[bot] ne signe pas ses commits
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
+          if [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+            echo "PR de Dependabot (mise à jour de dépendance) : DCO non applicable."
+            exit 0
+          fi
           echo "Checking commits for DCO (Signed-off-by) signature..."
           for commit in $(git rev-list "origin/${BASE_REF}..HEAD"); do
             if ! git show -s --format=%B "$commit" | grep -q 'Signed-off-by:'; then
