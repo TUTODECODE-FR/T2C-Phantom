@@ -1,17 +1,17 @@
 module t2c
 
-go 1.26.11
+go 1.26.12
 
 require (
 	filippo.io/mldsa v1.0.0
 	github.com/flynn/noise v1.1.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/prometheus/client_golang v1.23.2
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/sys v0.50.0
 )
 
-require golang.org/x/net v0.62.0 // indirect
+require golang.org/x/net v0.64.0 // indirect
 
 require (
 	github.com/beorn7/perks v1.0.1 // indirect
