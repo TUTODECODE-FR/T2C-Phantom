@@ -104,6 +104,7 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
+          cache: false # build publié : jamais de cache partagé (empoisonnement)
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
@@ -232,6 +233,7 @@ jobs:
         run: mv .t2c-relay ../T2C-Phantom-relay
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
+          cache: false # build publié : jamais de cache partagé (empoisonnement)
           go-version-file: go.mod
       - name: Tests
         run: go test -race ./...
@@ -434,7 +436,7 @@ jobs:
           path: notes
       - name: Sommes de contrôle
         working-directory: out
-        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Release GitHub
         env:
           GH_TOKEN: ${{ github.token }}
@@ -485,7 +487,7 @@ jobs:
             [ "$f" = SHA256SUMS.txt ] && continue
             grep -q "  $f\$" SHA256SUMS.txt || { echo "::error::$f absent de SHA256SUMS.txt"; exit 1; }
           done
-          listed=$(wc -l < SHA256SUMS.txt); present=$(( $(ls | wc -l) - 1 ))
+          listed=$(wc -l < SHA256SUMS.txt); present=$(( $(find . -maxdepth 1 -type f | wc -l) - 1 ))
           [ "$listed" -eq "$present" ] || { echo "::error::$listed sommes pour $present fichiers"; exit 1; }
           echo "$present fichiers, sommes vérifiées"
 
@@ -521,6 +523,6 @@ jobs:
           fi
           # contrôle final : la release GitLab référence exactement les fichiers publiés sur GitHub
           got=$(curl -fsS -H "PRIVATE-TOKEN: $GITLAB_TOKEN" "$api/releases/$TAG" | jq '[.assets.links[].name] | unique | length')
-          want=$(ls out | wc -l)
+          want=$(find out -maxdepth 1 -type f | wc -l)
           [ "$got" -eq "$want" ] || { echo "::error::GitLab : $got fichiers liés au lieu de $want"; exit 1; }
           echo "Release GitLab $TAG publiée ($got fichiers)"

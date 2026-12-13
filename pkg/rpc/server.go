@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"sync"
 )
 
 // WsEvent définit la structure des messages envoyés au client Flutter/Dart
@@ -13,10 +12,8 @@ type WsEvent struct {
 	Data interface{} `json:"data"`
 }
 
-type WsServer struct {
-	mu          sync.Mutex
-	connections []http.ResponseWriter
-}
+// WsServer diffuse les événements vers l'UI ; la diffusion WebSocket n'est pas encore branchée.
+type WsServer struct{}
 
 func NewWsServer() *WsServer {
 	return &WsServer{}

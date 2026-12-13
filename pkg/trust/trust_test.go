@@ -85,8 +85,11 @@ func TestManifestChunks(t *testing.T) {
 func TestVersionGuard(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "g.json")
 	g := NewVersionGuard(p)
-	if g.Accept("catalog", 5) != nil || g.Accept("catalog", 5) != nil {
-		t.Fatal("version égale/nouvelle refusée")
+	if g.Accept("catalog", 5) != nil {
+		t.Fatal("version nouvelle refusée")
+	}
+	if g.Accept("catalog", 5) != nil {
+		t.Fatal("version égale refusée")
 	}
 	if g.Accept("catalog", 4) == nil {
 		t.Fatal("rollback accepté")

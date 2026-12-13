@@ -10,6 +10,8 @@
 // Chaque OS a son implémentation (sysint_darwin.go, _windows.go, _linux.go).
 package sysint
 
+//lint:file-ignore U1000 fonctions partagées utilisées seulement par certains systèmes (sysint_<os>.go)
+
 import (
 	"crypto/sha1"
 	"crypto/sha256"
@@ -234,6 +236,7 @@ func certutilBin() string {
 
 // nssInstall ajoute la CA dans une base NSS si certutil est présent.
 func nssInstall(bin, db, certPath, nick string) error {
+	// nosemgrep: dangerous-exec-command -- bin = certutil pris dans une liste fixe (certutilBin), arguments sans shell
 	return exec.Command(bin, "-A", "-n", nick, "-t", "C,,", "-i", certPath, "-d", "sql:"+db).Run()
 }
 
@@ -262,6 +265,7 @@ func nssEnsure(bin, db, certPath, nick, fp string) error {
 
 // nssNicks : nicknames listed by "certutil -L" (trust flags column removed).
 func nssNicks(bin, db string) []string {
+	// nosemgrep: dangerous-exec-command -- bin = certutil pris dans une liste fixe (certutilBin), arguments sans shell
 	out, err := exec.Command(bin, "-L", "-d", "sql:"+db).Output()
 	if err != nil {
 		return nil
@@ -282,6 +286,7 @@ func nssNicks(bin, db string) []string {
 
 // nssCount : number of certificates stored under this nickname.
 func nssCount(bin, db, nick string) int {
+	// nosemgrep: dangerous-exec-command -- bin = certutil pris dans une liste fixe (certutilBin), arguments sans shell
 	out, err := exec.Command(bin, "-L", "-n", nick, "-a", "-d", "sql:"+db).Output()
 	if err != nil {
 		return 0
@@ -291,6 +296,7 @@ func nssCount(bin, db, nick string) int {
 
 func nssDeleteAll(bin, db, nick string) {
 	for range 20 {
+		// nosemgrep: dangerous-exec-command -- bin = certutil pris dans une liste fixe (certutilBin), arguments sans shell
 		if exec.Command(bin, "-D", "-n", nick, "-d", "sql:"+db).Run() != nil {
 			return
 		}
@@ -318,6 +324,7 @@ func staleKeychainCerts(out, keepFP string) []string {
 
 // nssHas : la base NSS contient cette CA (même empreinte).
 func nssHas(bin, db, nick, wantFP string) bool {
+	// nosemgrep: dangerous-exec-command -- bin = certutil pris dans une liste fixe (certutilBin), arguments sans shell
 	out, err := exec.Command(bin, "-L", "-n", nick, "-a", "-d", "sql:"+db).Output()
 	if err != nil {
 		return false

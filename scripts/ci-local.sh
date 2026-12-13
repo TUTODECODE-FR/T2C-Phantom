@@ -27,7 +27,7 @@ step() { # step <nom> <journal> <commande…>
 	fi
 }
 
-gofmt_check() { l=$(gofmt -l $(git ls-files '*.go')); [ -z "$l" ] || { echo "$l" | sed 's/$/ : non formaté (gofmt -w)/'; return 1; }; }
+gofmt_check() { l=$(git ls-files -z '*.go' | xargs -0 gofmt -l); [ -z "$l" ] || { echo "$l" | sed 's/$/ : non formaté (gofmt -w)/'; return 1; }; }
 
 # aucun secret ni code privé dans ce dépôt public
 secrets_check() {
