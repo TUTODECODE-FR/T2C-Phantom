@@ -877,9 +877,7 @@ func (c *Client) fetchChunk(ctx context.Context, m *trust.Manifest, i int, hosts
 		st.FromPeers.Add(1)
 		return data, nil
 	}
-	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	data, err := c.OriginChunk(cctx, m.Root, i)
+	data, err := c.originChunkRetry(ctx, m.Root, i)
 	if err != nil {
 		return nil, err
 	}
@@ -889,6 +887,32 @@ func (c *Client) fetchChunk(ctx context.Context, m *trust.Manifest, i int, hosts
 	st.FromOrigin.Add(1)
 	return data, nil
 }
+
+// originChunkRetry : morceau demandé à l'origine via le relais. Le relais limite
+// le débit de chaque session (seau de jetons) ; les morceaux leurres doublent
+// presque les demandes d'un gros fichier, donc un refus est souvent passager :
+// on réessaie après une attente croissante, le temps que le seau se recharge.
+func (c *Client) originChunkRetry(ctx context.Context, root string, i int) ([]byte, error) {
+	for try := 0; ; try++ {
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		data, err := c.OriginChunk(cctx, root, i)
+		cancel()
+		if err == nil || try >= originRetries || ctx.Err() != nil {
+			return data, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(originRetryBase << try):
+		}
+	}
+}
+
+// Attentes avant chaque nouvel essai : 250 ms, 0,5 s, 1 s puis 2 s.
+const (
+	originRetries   = 4
+	originRetryBase = 250 * time.Millisecond
+)
 
 // --- bénévolat -------------------------------------------------------------------
 

@@ -148,7 +148,9 @@ const RampVolunteer = 14 * 24 * time.Hour
 
 // MinExitAge : ancienneté minimale d'un bénévole pour servir de sortie (une
 // sortie voit les demandes : un nœud Sybil tout neuf ne doit pas l'être).
-const MinExitAge = 7 * 24 * time.Hour
+// Variable seulement pour les tests d'intégration (réseau monté en quelques
+// secondes) : aucun code de production ne la modifie.
+var MinExitAge = 7 * 24 * time.Hour
 
 // canExit : bénévole qui accepte la sortie et assez ancien pour la tenir.
 func (v volRelay) canExit(now time.Time) bool { return v.exit && now.Sub(v.since) >= MinExitAge }
