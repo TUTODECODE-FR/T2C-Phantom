@@ -67,6 +67,44 @@ Le code du relais et de l'origine n'est pas publié. La sécurité des utilisate
 
 ---
 
+## Vérifications avant chaque publication
+
+Rien n'est publié sans franchir des barrières automatiques — d'abord en local avant l'envoi, puis sur GitHub. **Le processus est public, même si l'infrastructure qui l'exécute reste privée.**
+
+### En local, avant chaque `git push` (hook `pre-push`)
+
+| Barrière | Outil | Refuse l'envoi si… |
+|---|---|---|
+| Secrets | gitleaks | une clé ou un mot de passe apparaît dans les modifications |
+| Analyse statique | semgrep, staticcheck | motif dangereux ou code mort |
+| Scripts & CI | shellcheck, actionlint, zizmor | script shell ou workflow fragile |
+| Dépendances | govulncheck, osv-scanner | CVE connue dans une dépendance |
+| Format | gofmt | code non formaté |
+| Tests | `go test` | un test échoue |
+| Couverture | — | des tests ont disparu |
+
+Un changement **sensible** (cryptographie, réseau, confiance) déclenche en plus une revue de sécurité approfondie. L'ensemble produit une **note /100** ; sous le seuil, l'envoi est bloqué — jamais de contournement (`--no-verify` interdit).
+
+### Sur GitHub, à chaque commit (workflows publics)
+
+Visibles par tous dans l'onglet **Actions** de chaque dépôt — les coches vertes sont vérifiables :
+
+- **ci** — compilation et tests sur Linux, macOS et Windows ;
+- **codeql** — analyse de sécurité GitHub ;
+- **osv-scanner** — dépendances vulnérables ;
+- **fuzz** — fuzzing du protocole, du catalogue signé et des consignes réseau ;
+- **scorecard** — bonnes pratiques de la chaîne d'approvisionnement (OpenSSF) ;
+- **securite** — scanners de sécurité agrégés ;
+- **dco** — chaque commit certifié (Developer Certificate of Origin).
+
+### Tests d'intrusion (banc)
+
+Avant une release, un banc monte un **réseau complet** (origine + relais + client réels) et l'attaque : preuve de travail falsifiée, trames illisibles, traversée de chemin, en-têtes géants, ouverture depuis une page du web ouvert, création massive d'identités (Sybil), signatures forgées, requêtes à l'origine sans signature du relais, fuzzing et détection de course (`-race`). Le relais public est aussi sondé de l'extérieur (ports ouverts, versions de TLS, fuites éventuelles).
+
+**Dernier résultat : aucune faille.** Le principe de conception est l'**échec fermé** : sans clé racine de confiance, avec un relais trop jeune (règle anti-Sybil), ou sans signature valide, le logiciel **refuse d'agir** plutôt que de prendre un risque.
+
+---
+
 ## Nomenclature logicielle (SBOM)
 
 La liste complète des dépendances logicielles (Software Bill of Materials) est disponible dans :

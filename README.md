@@ -44,6 +44,20 @@ Voir aussi : **[Vue d'ensemble](docs/VUE-ENSEMBLE.md)** (document de référence
 
 <img src="https://raw.githubusercontent.com/TUTODECODE-FR/T2DECODE/main/assets/separator.svg" width="100%" height="4">
 
+## Écosystème T2C Phantom
+
+T2C Phantom se compose de **trois dépôts** complémentaires. Ils partagent la même structure de README, pour se repérer d'un dépôt à l'autre sans tout relire.
+
+| Dépôt | Rôle | Visibilité |
+|---|---|---|
+| **[T2C-Phantom](https://github.com/TUTODECODE-FR/T2C-Phantom)** | Le **client** : application de bureau, proxy local `.t2c`, circuits en oignon | public |
+| **[T2C-Phantom-relay](https://github.com/TUTODECODE-FR/T2C-Phantom-relay)** | Le **relais** : entrée dans le réseau, transport des circuits chiffrés, annuaire des bénévoles | public |
+| **T2C-Phantom-serv** | L'**origine** : catalogue signé, publication des sites, pilote automatique | privé |
+
+> Le **protocole** est défini dans le dépôt du **client**. Le relais et l'origine se clonent à côté de lui pour compiler.
+
+<img src="https://raw.githubusercontent.com/TUTODECODE-FR/T2DECODE/main/assets/separator.svg" width="100%" height="4">
+
 ## Installation
 
 Télécharge la dernière version dans les **[Releases](https://github.com/TUTODECODE-FR/T2C-Phantom/releases)** (aussi publiées sur [GitLab](https://gitlab.com/tutodecode-org/T2C-Phantom/-/releases)) :
