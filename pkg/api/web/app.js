@@ -321,7 +321,7 @@ async function loadHosting() {
     $('relayKbs').value = r.hosting.relay_kbs;
     $('chkRelayExit').checked = r.hosting.relay_exit !== false;
     $('anonMode').value = r.hosting.anon_mode || 'partage';
-    $('chkEntryVol').checked = r.hosting.entry_volunteers !== false && $('anonMode').value !== 'maximal';
+    $('chkEntryVol').checked = r.hosting.entry_volunteers === true && $('anonMode').value !== 'maximal';
     $('chkEntryVol').disabled = $('anonMode').value === 'maximal';
     $('chkEntry').checked = !!r.hosting.entry_relay;
     $('entryListen').value = r.hosting.entry_listen || '';
@@ -362,7 +362,7 @@ async function saveHosting(off) {
         relay_kbs: Number($('relayKbs').value) || 0,
         relay_exit: $('chkRelayExit').checked,
         anon_mode: $('anonMode').value,
-        entry_volunteers: $('anonMode').value === 'maximal' ? state.hosting?.entry_volunteers !== false : $('chkEntryVol').checked,
+        entry_volunteers: $('anonMode').value === 'maximal' ? state.hosting?.entry_volunteers === true : $('chkEntryVol').checked,
         entry_relay: $('chkEntry').checked,
         entry_listen: $('entryListen').value.trim(),
         entry_url: $('entryUrl').value.trim(),

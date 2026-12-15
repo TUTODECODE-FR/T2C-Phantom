@@ -33,8 +33,9 @@ type Hosting struct {
 	// chez l'association).
 	AnonMode string `json:"anon_mode,omitempty"`
 	// EntryVolunteers : entrer par des relais bénévoles (ils voient alors
-	// l'adresse IP du membre). Activé par défaut en mode Partagé (une seule
-	// garde, gardée 60 jours, voir pickEntry) ; toujours désactivé en Maximal.
+	// l'adresse IP du membre). Désactivé par défaut : seul le membre peut
+	// l'activer, en mode Partagé (une seule garde, gardée 60 jours, voir
+	// pickEntry) ; toujours désactivé en Maximal.
 	EntryVolunteers *bool `json:"entry_volunteers,omitempty"`
 	// Relais d'ENTRÉE (choix explicite, désactivé par défaut) : le relais caché
 	// écoute aussi sur EntryListen et annonce EntryURL (ma propre adresse, ou un
@@ -54,7 +55,7 @@ func (h Hosting) relayOn() bool { return h.HiddenRelay == nil || *h.HiddenRelay 
 
 // entryVolunteersOn : entrée par une garde bénévole permise (jamais en Maximal).
 func (h Hosting) entryVolunteersOn() bool {
-	return h.AnonMode != peerclient.ModeMaximal && (h.EntryVolunteers == nil || *h.EntryVolunteers)
+	return h.AnonMode != peerclient.ModeMaximal && h.EntryVolunteers != nil && *h.EntryVolunteers
 }
 
 // relayExitOn : sortie de circuit activée par défaut, pour que chaque membre

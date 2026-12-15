@@ -17,7 +17,8 @@ import (
 // l'annuaire appris, plus un officiel et une adresse invalide (jamais choisis).
 func entryWorld(t *testing.T, since time.Time) (*Node, []peerclient.RelayKey, []entryCand) {
 	t.Helper()
-	n := &Node{cfg: Config{DataDir: t.TempDir()}}
+	on := true // entrée bénévole acceptée par le membre (désactivée par défaut)
+	n := &Node{cfg: Config{DataDir: t.TempDir()}, hosting: Hosting{EntryVolunteers: &on}}
 	off, _, _ := ed25519.GenerateKey(nil)
 	keys := []peerclient.RelayKey{{URL: "wss://off.example/v1/ws", Key: off}}
 	var es []entryCand
@@ -92,7 +93,7 @@ func TestEntryGuardsPersist(t *testing.T) {
 	if g == nil {
 		t.Fatal("aucune garde")
 	}
-	restarted := &Node{cfg: n.cfg} // même dossier de données
+	restarted := &Node{cfg: n.cfg, hosting: n.hosting} // même dossier de données
 	if e := restarted.pickEntry(keys); e == nil || e.Key != g.Key {
 		t.Fatal("garde perdue au redémarrage")
 	}
@@ -141,8 +142,15 @@ func TestMaximalNoVolunteerEntry(t *testing.T) {
 		t.Fatal("entrée bénévole refusée par le membre, choisie quand même")
 	}
 	n.hosting = Hosting{AnonMode: peerclient.ModePartage}
+	for i := 0; i < 20; i++ {
+		if n.pickEntry(keys) != nil {
+			t.Fatal("défaut : entrée bénévole choisie sans l'accord du membre")
+		}
+	}
+	on := true
+	n.hosting = Hosting{AnonMode: peerclient.ModePartage, EntryVolunteers: &on}
 	if n.pickEntry(keys) == nil {
-		t.Fatal("mode Partagé : entrée par la garde attendue par défaut")
+		t.Fatal("entrée bénévole acceptée par le membre : garde attendue")
 	}
 }
 
