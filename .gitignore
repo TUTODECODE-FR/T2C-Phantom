@@ -54,3 +54,8 @@ start_t2c.sh
 
 # Fiche privée Claude (jamais publiée)
 CLAUDE.local.md
+
+# État de session Claude (privé, jamais publié)
+/.claude/STATE.md
+/.claude/HISTORIQUE.md
+/.claude/launch.json
