@@ -32,8 +32,11 @@ type Options struct {
 	RootKey ed25519.PublicKey
 	Store   *ContentStore       // nil = ne pas héberger
 	Guard   *trust.VersionGuard // nil = garde en mémoire
-	Workers int                 // téléchargements parallèles (défaut 6)
-	Header  http.Header         // headers de la requête WebSocket (tests : simuler Cloudflare)
+	// Policy : dernières consignes réseau connues (échec fermé, appliquées dès
+	// le premier circuit) ; remplacées par celles d'un catalogue vérifié.
+	Policy  *trust.NetworkPolicy
+	Workers int         // téléchargements parallèles (défaut 6)
+	Header  http.Header // headers de la requête WebSocket (tests : simuler Cloudflare)
 	// UploadBytesPerSec : débit maximal envoyé aux autres pairs (0 = illimité).
 	UploadBytesPerSec int64
 	// Anonymous : demandes par circuit en oignon (EntryKey = clé du relais
@@ -181,6 +184,7 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 		upload: newRateLimiter(opt.UploadBytesPerSec), building: map[uint64]*circuit{},
 		originSem: make(chan struct{}, originSlots),
 	}
+	c.policy = opt.Policy
 	c.guard = opt.Guard
 	if c.guard == nil {
 		c.guard = trust.NewVersionGuard("")

@@ -16,6 +16,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"t2c/pkg/securerand"
@@ -130,6 +131,45 @@ func (n *Node) currentPolicy() *trust.NetworkPolicy {
 		p = n.catalog.Policy
 	}
 	return n.policyKeep.Keep(p)
+}
+
+// policyPath : dernière consigne réseau valide, gardée d'un lancement à
+// l'autre : un relais qui la retire du catalogue ne la lève pas (échec fermé).
+func (n *Node) policyPath() string { return filepath.Join(n.cfg.DataDir, "policy.json") }
+
+// loadPolicy : reprend la consigne enregistrée, revérifiée (expirée mais
+// authentique : gardée, comme dans un catalogue).
+func (n *Node) loadPolicy() {
+	b, err := os.ReadFile(n.policyPath())
+	if err != nil {
+		return
+	}
+	var p trust.NetworkPolicy
+	if json.Unmarshal(b, &p) != nil {
+		return
+	}
+	if err := p.Verify(n.cfg.RootKey, time.Now()); err != nil && !errors.Is(err, trust.ErrPolicyExpired) {
+		return
+	}
+	n.policyKeep.Keep(&p)
+}
+
+// keepPolicy : retient les consignes du catalogue vérifié cat et les
+// enregistre si elles changent ; oublie celles dont la clé est révoquée.
+// À appeler sous n.mu.
+func (n *Node) keepPolicy(cat *trust.Catalog) {
+	prev := n.policyKeep.Keep(nil)
+	cur := n.policyKeep.Keep(cat.Policy)
+	if cur != nil && cat.Relays.Revokes(cur.Signer()) {
+		n.policyKeep.Drop(cur)
+		_ = os.Remove(n.policyPath())
+		return
+	}
+	if cur != nil && cur != prev {
+		if b, err := json.Marshal(cur); err == nil {
+			_ = os.WriteFile(n.policyPath(), b, 0o600)
+		}
+	}
 }
 
 // volunteerEntryAllowed : le membre peut-il entrer par un bénévole ? Jamais
@@ -286,9 +326,10 @@ func (n *Node) entryOK(key string) {
 	n.saveGuards(gd)
 }
 
-// entryIdentity : identité jetable NEUVE pour chaque connexion à un relais
-// d'entrée bénévole (jamais enregistrée) : la garde ne peut pas relier entre
-// elles les connexions du membre par une clé, ni à son identité d'hébergeur.
+// entryIdentity : identité jetable NEUVE pour chaque connexion (jamais
+// enregistrée) d'un membre qui n'héberge pas, par un relais d'entrée bénévole
+// ou officiel : l'entrée ne peut pas relier entre elles ses connexions par une
+// clé, ni à son identité d'hébergeur.
 func (n *Node) entryIdentity() (*peerid.Identity, error) {
 	return peerid.New(n.cfg.MintBits)
 }

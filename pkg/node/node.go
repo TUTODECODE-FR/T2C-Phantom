@@ -141,6 +141,7 @@ type Node struct {
 	relayID     *peerid.Identity       // identité du relais caché (distincte de id)
 	relayIDMu   sync.Mutex
 	entryVol    bool               // connexion actuelle par un relais d'entrée bénévole
+	entryTemp   bool               // connexion actuelle avec une clé jetable (pas n.id)
 	guardMu     sync.Mutex         // guards.json
 	policyKeep  trust.PolicyKeeper // dernière consigne réseau valide (échec fermé)
 	stats       struct{ peers, origin, bad int64 }
@@ -194,6 +195,7 @@ func Start(ctx context.Context, cfg Config) (*Node, error) {
 		done:      make(chan struct{}),
 	}
 	n.loadTickets()
+	n.loadPolicy()
 	n.hosting = n.loadHosting()
 	n.loadStore()
 	ctx, n.cancel = context.WithCancel(ctx)
@@ -243,9 +245,21 @@ func (n *Node) run(ctx context.Context) {
 			attempt++
 		}
 		anon := !n.cfg.NoAnonymity && peerclient.AnonymityPossible(entry, keys)
+		if vol == nil && anon && !n.hostingPrefs().active() {
+			// membre qui ne fait que naviguer : clé neuve à chaque connexion,
+			// le relais d'entrée officiel ne peut plus relier ses connexions
+			// par sa clé (docs/CONCEPTION-ENTREE-JETABLE.md)
+			eid, err := n.entryIdentity()
+			if err != nil {
+				n.setErr(err)
+				sleep(ctx, backoff)
+				continue
+			}
+			id, store = eid, nil
+		}
 		dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		c, err := peerclient.Dial(dctx, url, id, peerclient.Options{
-			RootKey: n.cfg.RootKey, Store: store, Guard: n.guard,
+			RootKey: n.cfg.RootKey, Store: store, Guard: n.guard, Policy: n.policyKeep.Keep(nil),
 			UploadBytesPerSec: n.hostingPrefs().MaxUploadKBs * 1024,
 			Anonymous:         anon, EntryKey: entry, Relays: keys, AvoidRelay: n.hiddenRelayKey(),
 			AnonMode: n.hostingPrefs().AnonMode, AppVersion: n.cfg.AppVersion,
@@ -284,6 +298,7 @@ func (n *Node) run(ctx context.Context) {
 		n.relay = url
 		n.client = c
 		n.entryVol = vol != nil
+		n.entryTemp = id != n.id
 		n.lastErr = ""
 		c.AdoptTickets(n.tickets)
 		close(n.connected)
@@ -296,7 +311,9 @@ func (n *Node) run(ctx context.Context) {
 		case <-c.Done():
 		}
 		n.mu.Lock()
-		n.tickets = c.Tickets()
+		if !n.entryTemp { // une session à clé jetable n'a aucun ticket du membre
+			n.tickets = c.Tickets()
+		}
 		n.client = nil
 		n.connected = make(chan struct{})
 		n.mu.Unlock()
@@ -389,7 +406,7 @@ func (n *Node) refreshCatalog(ctx context.Context, c *peerclient.Client) (*trust
 	}
 	n.mu.Lock()
 	n.catalog, n.catalogAt = cat, time.Now()
-	n.policyKeep.Keep(cat.Policy)
+	n.keepPolicy(cat)
 	if cat.Versions != nil {
 		n.notice = cat.Versions
 	}

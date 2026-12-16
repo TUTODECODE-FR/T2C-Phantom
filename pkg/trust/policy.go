@@ -173,6 +173,15 @@ func (k *PolicyKeeper) Keep(p *NetworkPolicy) *NetworkPolicy {
 	return k.p
 }
 
+// Drop : oublie p s'il est la consigne en vigueur (clé de signature révoquée).
+func (k *PolicyKeeper) Drop(p *NetworkPolicy) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.p == p {
+		k.p = nil
+	}
+}
+
 // Signer : clé qui a signé (hex de la clé de service, ou « root »). Sert à
 // l'anti-retour par signataire : une clé révoquée qui aurait publié une
 // version énorme ne bloque pas les consignes de la nouvelle clé.

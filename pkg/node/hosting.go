@@ -135,10 +135,11 @@ func (n *Node) SetHosting(h Hosting) error {
 	n.mu.Lock()
 	n.hosting = h
 	c := n.client
-	viaVolunteer := n.entryVol
+	viaVolunteer, temp := n.entryVol, n.entryTemp
 	n.mu.Unlock()
-	if c != nil && viaVolunteer && (h.active() || !h.entryVolunteersOn()) {
-		// héberger, mode Maximal ou entrée bénévole refusée : relais officiel, reconnexion
+	if c != nil && (viaVolunteer && (h.active() || !h.entryVolunteersOn()) || temp && h.active()) {
+		// héberger, mode Maximal ou entrée bénévole refusée : relais officiel,
+		// identité permanente (hébergement), reconnexion
 		_ = c.Close()
 		return nil
 	}
