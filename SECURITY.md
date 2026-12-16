@@ -18,7 +18,7 @@ Deux modes dans l'application (Réglages) : **Partagé** (par défaut) et **Maxi
 | **Tailscale** (Tailscale Funnel, porte d'entrée du relais maison) | **oui** | non (le TLS va jusqu'au relais) | voit aussi le nom `*.ts.net` demandé ; société hors UE |
 | **sslip.io** (service DNS du nom `185-233-100-85.sslip.io`) | celle de ton résolveur DNS (parfois une partie de la tienne) | non | apprend qu'un appareil cherche le relais, donc utilise T2C |
 | **Cloudflare** (prévu, **pas encore en place**) | oui | non en mode anonyme ; la taille et le rythme des cellules | remplacera l'exposition directe du VPS |
-| **Garde d'entrée bénévole** (Partagé seulement, activée par défaut, désactivable : « Entrer par des relais bénévoles » ; jamais en Maximal ni quand tu héberges) | **oui** | non | une seule garde, ancienne d'au moins 30 jours, gardée 60 jours ; identité jetable |
+| **Garde d'entrée bénévole** (Partagé seulement, **désactivée par défaut**, à cocher par le membre : « Entrer par des relais bénévoles » ; jamais en Maximal ni quand tu héberges) | **oui** | non | une seule garde, ancienne d'au moins 30 jours, gardée 60 jours ; identité jetable |
 | **Relais bénévole du milieu** (relais caché d'un autre membre) | non | non | ne voit que des cellules chiffrées |
 | **Sortie bénévole** (Partagé : relais caché d'un membre qui accepte d'être sortie) | non | **oui**, sous un pseudonyme jetable | ne voit jamais ton adresse |
 | **Hébergeurs** (bénévoles qui stockent les sites) | non | les morceaux qu'ils fournissent, à un pseudonyme | contenu chiffré de bout en bout (Noise) |

@@ -258,7 +258,9 @@ func (c *Client) buildFromVolunteerEntry(ctx context.Context, official []ed25519
 	}
 	mode := c.anonMode()
 	now := time.Now()
-	other := func(v volRelay) bool { return !v.key.Equal(entry) && (fam == "" || v.family != fam) }
+	// famille de l'entrée inconnue (absente de l'annuaire) : aucun autre
+	// bénévole, faute de pouvoir écarter un relais du même opérateur
+	other := func(v volRelay) bool { return fam != "" && !v.key.Equal(entry) && v.family != fam }
 	if mode != ModeMaximal {
 		y, ok := pickWeighted(vs, now, func(v volRelay) bool { return v.canExit(now) && other(v) })
 		if ok {

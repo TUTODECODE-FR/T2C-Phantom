@@ -375,7 +375,7 @@ La variable `T2C_DATA_DIR` permet de changer ce dossier. L'outil `t2c-peer` gard
 
 ## 14. Limites connues
 
-- **Le point d'entrée voit ton IP.** Toute connexion révèle l'adresse de celui qui l'ouvre : relais d'entrée de l'association (et son hébergeur Aquilenet ou le tunnel Tailscale Funnel), ou ta garde bénévole en mode Partagé. Cloudflare est prévu devant le VPS mais pas encore en place. Si personne d'autre que toi ne doit la connaître, utilise un VPN ou Tor avant T2C Phantom.
+- **Le point d'entrée voit ton IP.** Toute connexion révèle l'adresse de celui qui l'ouvre : relais d'entrée de l'association (et son hébergeur Aquilenet ou le tunnel Tailscale Funnel), ou ta garde bénévole si tu as coché « Entrer par des relais bénévoles » (désactivé par défaut). Cloudflare est prévu devant le VPS mais pas encore en place. Si personne d'autre que toi ne doit la connaître, utilise un VPN ou Tor avant T2C Phantom.
 - **WebRTC.** Un script d'un site `.t2c` peut demander ton adresse IP par WebRTC, qui ne passe pas par T2C. T2C ne touche pas aux réglages de tes profils de navigateur habituels ; utilise un profil réservé aux `.t2c` avec WebRTC désactivé (Firefox : `media.peerconnection.enabled` = `false`).
 - **L'anonymat suppose des relais indépendants.** Il repose sur le fait que les relais d'un circuit ne s'entendent pas entre eux, comme pour Tor. Des relais tenus par un même opérateur ne protègent pas contre cet opérateur. Les tailles fixes, le trafic leurre et les délais rendent la corrélation bien plus difficile, sans la rendre impossible pour un adversaire qui observe à la fois l'entrée et la sortie.
 - **Le bénévolat n'est pas anonyme vis-à-vis de son relais**, qui sait quels sites tu héberges.

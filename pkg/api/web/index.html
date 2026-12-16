@@ -121,9 +121,9 @@
                 </select>
             </label>
             <label class="check small-text"><input type="checkbox" id="chkEntryVol" onchange="saveHosting(!$('chkHost').checked)"> <strong>Entrer par des relais bénévoles (ils verront mon adresse IP)</strong> : une seule « garde », un bénévole présent depuis au moins 30 jours, gardée 60 jours ; elle voit ton adresse IP, jamais ce que tu lis. Désactivé par défaut : sans cette case, seuls les relais de l'association voient ton adresse. Jamais en mode Maximal ni quand tu héberges des sites.</label>
-            <label class="check small-text"><input type="checkbox" id="chkEntry" onchange="saveHosting(!$('chkHost').checked)"> Devenir aussi <strong>relais d'entrée</strong> (avancé) : <strong>mon adresse IP (ou celle de mon VPN) devient publique</strong>, publiée dans l'annuaire du réseau ; d'autres membres s'y connectent et je vois leur adresse IP, jamais ce qu'ils lisent.</label>
+            <label class="check small-text"><input type="checkbox" id="chkEntry" onchange="saveHosting(!$('chkHost').checked)"> Devenir aussi <strong>relais d'entrée</strong> (avancé) : <strong>mon adresse IP (ou celle de mon VPN) devient publique</strong>, publiée dans l'annuaire du réseau ; d'autres membres s'y connectent et je vois leur adresse IP, jamais ce qu'ils lisent. Il faut un <strong>nom de domaine</strong> (pas une adresse IP), port 443 ou 8443, portant l'enregistrement DNS <code>_t2c-relay.&lt;nom&gt; TXT "k=&lt;clé publique du relais&gt;"</code> : sans lui, l'association ne vérifie pas l'adresse.</label>
             <label class="small-text">Écoute <input type="text" id="entryListen" placeholder="0.0.0.0:8443" onchange="saveHosting(!$('chkHost').checked)"></label>
-            <label class="small-text">Adresse publique <input type="text" id="entryUrl" placeholder="wss://mon-hôte:8443/v1/ws" onchange="saveHosting(!$('chkHost').checked)"> <span id="entryState"></span></label>
+            <label class="small-text">Adresse publique <input type="text" id="entryUrl" placeholder="wss://mon-domaine.example:8443/v1/ws" onchange="saveHosting(!$('chkHost').checked)"> <span id="entryState"></span></label>
         </div>
         <div id="hostPanel" hidden>
             <label class="check"><input type="checkbox" id="chkHostAll" onchange="renderHostSites()"> Tous les sites du catalogue</label>
