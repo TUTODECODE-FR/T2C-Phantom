@@ -57,7 +57,11 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	opt := peerclient.Options{RootKey: rootKey, Guard: trust.NewVersionGuard(filepath.Join(*data, "versions.json"))}
+	guard, err := trust.NewVersionGuard(filepath.Join(*data, "versions.json"))
+	if err != nil {
+		die("%v", err)
+	}
+	opt := peerclient.Options{RootKey: rootKey, Guard: guard}
 
 	switch flag.Arg(0) {
 	case "list":

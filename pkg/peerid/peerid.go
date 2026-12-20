@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -123,7 +124,11 @@ type fileFormat struct {
 
 // LoadOrCreate lit l'identité dans path (0600) ou en crée une.
 func LoadOrCreate(path string, bits int) (*Identity, error) {
-	if b, err := os.ReadFile(path); err == nil {
+	b, rerr := os.ReadFile(path)
+	if rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+		return nil, fmt.Errorf("peerid: lecture de %s: %w", path, rerr)
+	}
+	if rerr == nil {
 		var f fileFormat
 		if err := json.Unmarshal(b, &f); err != nil {
 			return nil, fmt.Errorf("peerid: %s illisible: %w", path, err)
@@ -157,7 +162,10 @@ func LoadOrCreate(path string, bits int) (*Identity, error) {
 		MintBits:  id.MintBits,
 		Noise:     hex.EncodeToString(id.Noise.Bytes()),
 	}
-	b, _ := json.Marshal(f)
+	b, err = json.Marshal(f)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}

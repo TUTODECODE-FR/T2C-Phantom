@@ -187,7 +187,7 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 	c.policy = opt.Policy
 	c.guard = opt.Guard
 	if c.guard == nil {
-		c.guard = trust.NewVersionGuard("")
+		c.guard = trust.NewMemVersionGuard()
 	}
 	if err := c.handshake(); err != nil {
 		_ = c.conn.Close()

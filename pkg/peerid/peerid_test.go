@@ -143,3 +143,17 @@ func TestLoadOrCreateRefuse(t *testing.T) {
 		}
 	}
 }
+
+// Une erreur de lecture autre que « absent » ne doit pas régénérer l'identité.
+func TestLoadOrCreateErreurLecture(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "id.json")
+	if err := os.Mkdir(p, 0o700); err != nil { // ReadFile échoue (EISDIR), le fichier « existe »
+		t.Fatal(err)
+	}
+	if _, err := LoadOrCreate(p, bitsTest); err == nil {
+		t.Fatal("erreur de lecture avalée : identité régénérée")
+	}
+	if st, err := os.Stat(p); err != nil || !st.IsDir() {
+		t.Fatal("l'existant a été écrasé")
+	}
+}

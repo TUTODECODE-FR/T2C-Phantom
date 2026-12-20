@@ -185,9 +185,13 @@ func Start(ctx context.Context, cfg Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	guard, err := trust.NewVersionGuard(filepath.Join(cfg.DataDir, "versions.json"))
+	if err != nil {
+		return nil, err
+	}
 	n := &Node{
 		cfg: cfg, id: id, store: store,
-		guard:     trust.NewVersionGuard(filepath.Join(cfg.DataDir, "versions.json")),
+		guard:     guard,
 		connected: make(chan struct{}),
 		peers:     map[string]PeerInfo{},
 		fetching:  map[string]*sync.Mutex{},

@@ -2,7 +2,9 @@ package trust
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -17,14 +19,33 @@ type VersionGuard struct {
 	seen map[string]uint64
 }
 
-func NewVersionGuard(path string) *VersionGuard {
+// NewMemVersionGuard : garde sans persistance (mémoire seule).
+func NewMemVersionGuard() *VersionGuard {
+	return &VersionGuard{seen: map[string]uint64{}}
+}
+
+// NewVersionGuard charge la garde persistée dans path. Fichier absent : garde
+// vide. Fichier illisible ou corrompu : erreur (échec fermé), car repartir de
+// zéro permettrait de rejouer un ancien catalogue signé.
+func NewVersionGuard(path string) (*VersionGuard, error) {
 	g := &VersionGuard{path: path, seen: map[string]uint64{}}
-	if path != "" {
-		if b, err := os.ReadFile(path); err == nil {
-			_ = json.Unmarshal(b, &g.seen)
-		}
+	if path == "" {
+		return g, nil
 	}
-	return g
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return g, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("trust: lecture de %s: %w", path, err)
+	}
+	if err := json.Unmarshal(b, &g.seen); err != nil {
+		return nil, fmt.Errorf("trust: %s corrompu: %w", path, err)
+	}
+	if g.seen == nil {
+		g.seen = map[string]uint64{}
+	}
+	return g, nil
 }
 
 // Last : dernière version acceptée pour ce type (0 si jamais vue).
@@ -44,11 +65,28 @@ func (g *VersionGuard) Accept(kind string, version uint64) error {
 	if version == g.seen[kind] {
 		return nil
 	}
+	prev, had := g.seen[kind]
 	g.seen[kind] = version
+	if err := g.save(); err != nil {
+		// non persistée : l'état mémoire ne doit pas avancer seul
+		if had {
+			g.seen[kind] = prev
+		} else {
+			delete(g.seen, kind)
+		}
+		return fmt.Errorf("trust: écriture de %s: %w", g.path, err)
+	}
+	return nil
+}
+
+func (g *VersionGuard) save() error {
 	if g.path == "" {
 		return nil
 	}
-	b, _ := json.Marshal(g.seen)
+	b, err := json.Marshal(g.seen)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(g.path), 0o700); err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package trust
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,14 +27,21 @@ func TestSiteHeadRevokedKey(t *testing.T) {
 
 func TestVersionGuardLast(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "v.json")
-	g := NewVersionGuard(p)
+	g, err := NewVersionGuard(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if g.Last("relays-cat") != 0 {
 		t.Fatal("valeur initiale non nulle")
 	}
 	if err := g.Accept("relays-cat", 7); err != nil {
 		t.Fatal(err)
 	}
-	if NewVersionGuard(p).Last("relays-cat") != 7 {
+	g2, err := NewVersionGuard(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g2.Last("relays-cat") != 7 {
 		t.Fatal("dernière version non persistée")
 	}
 }
@@ -50,5 +58,46 @@ func TestSecureVolunteerURL(t *testing.T) {
 		if SecureVolunteerURL(u) {
 			t.Errorf("acceptée à tort : %.40s", u)
 		}
+	}
+}
+
+func TestVersionGuardEchecFerme(t *testing.T) {
+	d := t.TempDir()
+	// fichier corrompu : erreur, pas de garde vide
+	p := filepath.Join(d, "v.json")
+	if err := os.WriteFile(p, []byte("{pas du json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := NewVersionGuard(p); err == nil || g != nil {
+		t.Fatal("versions.json corrompu accepté")
+	}
+	// illisible (répertoire) : erreur
+	rep := filepath.Join(d, "rep")
+	if err := os.Mkdir(rep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewVersionGuard(rep); err == nil {
+		t.Fatal("versions.json illisible accepté")
+	}
+	// absent : garde vide
+	if g, err := NewVersionGuard(filepath.Join(d, "absent.json")); err != nil || g.Last("x") != 0 {
+		t.Fatalf("fichier absent : %v", err)
+	}
+}
+
+func TestVersionGuardErreurEcriturePropagee(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "v.json")
+	if err := os.Mkdir(p+".tmp", 0o700); err != nil { // l'écriture du fichier temporaire échoue
+		t.Fatal(err)
+	}
+	g, err := NewVersionGuard(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Accept("catalog", 3) == nil {
+		t.Fatal("erreur d'écriture avalée")
+	}
+	if g.Last("catalog") != 0 {
+		t.Fatal("version mémorisée malgré l'échec de persistance")
 	}
 }

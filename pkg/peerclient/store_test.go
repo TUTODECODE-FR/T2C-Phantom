@@ -66,3 +66,36 @@ func TestContentStoreEncryptedAtRest(t *testing.T) {
 		t.Fatal("suppression incomplète")
 	}
 }
+
+// Clé locale présente mais inutilisable : on ne régénère pas (ce qui détruirait les .enc).
+func TestContentStoreCleInvalideNeDetruitRien(t *testing.T) {
+	for nom, prep := range map[string]func(p string) error{
+		"clé tronquée":  func(p string) error { return os.WriteFile(p, []byte("court"), 0o600) },
+		"clé illisible": func(p string) error { return os.Mkdir(p, 0o700) },
+	} {
+		d := t.TempDir()
+		enc := filepath.Join(d, "abc.enc")
+		if err := os.WriteFile(enc, []byte("données"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := prep(filepath.Join(d, ".key")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NewContentStore(d); err == nil {
+			t.Errorf("%s : accepté", nom)
+		}
+		if _, err := os.Stat(enc); err != nil {
+			t.Errorf("%s : copie chiffrée supprimée", nom)
+		}
+	}
+}
+
+func TestContentStoreCleAbsenteCreee(t *testing.T) {
+	d := t.TempDir()
+	if _, err := NewContentStore(d); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := os.ReadFile(filepath.Join(d, ".key")); err != nil || len(k) != 32 {
+		t.Fatal("clé non créée")
+	}
+}

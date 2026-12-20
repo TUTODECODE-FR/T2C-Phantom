@@ -153,7 +153,7 @@ func TestVersionNoticeInCatalog(t *testing.T) {
 		t.Fatal("avis altéré conservé")
 	}
 	// anti-retour arrière : un ancien avis rejoué est refusé par la garde
-	g := NewVersionGuard("")
+	g := NewMemVersionGuard()
 	if g.Accept("versions", 5) != nil || g.Accept("versions", 4) == nil {
 		t.Fatal("garde : retour arrière accepté")
 	}
