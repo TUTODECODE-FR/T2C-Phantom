@@ -21,11 +21,11 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"t2c-relay/pkg/broker"
 	"t2c/pkg/peerid"
+	"t2c/pkg/trust"
 )
 
 const (
@@ -47,7 +47,7 @@ type hiddenRelay struct {
 func (n *Node) officialMeshRelays() []string {
 	var out []string
 	for _, rk := range n.relayKeys() {
-		if strings.HasPrefix(rk.URL, "wss://") || strings.HasPrefix(rk.URL, "ws://127.0.0.1") {
+		if trust.SecureVolunteerURL(rk.URL) {
 			out = append(out, rk.URL+"#k="+hexKey(rk.Key))
 		}
 	}

@@ -39,8 +39,8 @@ func TestVersionGuardLast(t *testing.T) {
 }
 
 func TestSecureVolunteerURL(t *testing.T) {
-	ok := []string{"wss://vol.example/v1/ws", "ws://127.0.0.1:8443/v1/ws", "ws://localhost:1/v1/ws", "ws://[::1]:1/x"}
-	bad := []string{"ws://198.51.100.1:8443/v1/ws", "ws://vol.example/v1/ws", "http://x", "", "wss://" + strings.Repeat("a", MaxVolunteerURL)}
+	ok := []string{"wss://vol.example/v1/ws", "ws://127.0.0.1:8443/v1/ws", "ws://localhost:1/v1/ws", "ws://[::1]:1/x", "ws://127.0.0.1:8080"}
+	bad := []string{"ws://198.51.100.1:8443/v1/ws", "ws://vol.example/v1/ws", "http://x", "", "ws://127.0.0.1.evil.com", "ws://localhost.evil.com/x", "ws://127.0.0.1@evil.com", "wss://" + strings.Repeat("a", MaxVolunteerURL)}
 	for _, u := range ok {
 		if !SecureVolunteerURL(u) {
 			t.Errorf("refusée à tort : %s", u)

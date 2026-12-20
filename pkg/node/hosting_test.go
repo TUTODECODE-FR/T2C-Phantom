@@ -71,3 +71,21 @@ func TestKeyedRelays(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestValidRelayLoopback(t *testing.T) {
+	cases := map[string]bool{
+		"wss://relay.example/v1/ws":    true,
+		"ws://127.0.0.1:8080":          true,
+		"ws://[::1]:1":                 true,
+		"ws://localhost:9":             true,
+		"ws://127.0.0.1.evil.com":      false,
+		"ws://localhost.evil.com":      false,
+		"ws://198.51.100.1:8443/v1/ws": false,
+		"http://127.0.0.1":             false,
+	}
+	for u, want := range cases {
+		if got := validRelay(u); got != want {
+			t.Errorf("validRelay(%q) = %v, attendu %v", u, got, want)
+		}
+	}
+}

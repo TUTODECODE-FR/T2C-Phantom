@@ -305,7 +305,7 @@ func entryKey(url string, relays []peerclient.RelayKey) []byte {
 }
 
 func validRelay(u string) bool {
-	return strings.HasPrefix(u, "wss://") || strings.HasPrefix(u, "ws://127.0.0.1") || strings.HasPrefix(u, "ws://localhost")
+	return trust.SecureVolunteerURL(u)
 }
 
 // learnRelaysRetry : la liste peut être momentanément indisponible (relais qui

@@ -24,6 +24,7 @@ import (
 	"t2c/pkg/proxy"
 	"t2c/pkg/proxy/assohttps"
 	"t2c/pkg/sysint"
+	"t2c/pkg/trust"
 	"t2c/pkg/utils"
 )
 
@@ -222,7 +223,7 @@ func (d *Dashboard) handleStartClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	relay := relayURL()
-	if strings.HasPrefix(req.RelayAddr, "wss://") || strings.HasPrefix(req.RelayAddr, "ws://127.0.0.1") || strings.HasPrefix(req.RelayAddr, "ws://localhost") {
+	if trust.SecureVolunteerURL(req.RelayAddr) {
 		relay = req.RelayAddr
 	}
 	n, err := node.Start(context.Background(), node.Config{
