@@ -4,8 +4,20 @@
 const $ = (id) => document.getElementById(id);
 let state = { status: {}, sites: [], hosting: null, browser: 'default', step: 1 };
 
+/* Jeton de session : exigé par le serveur local pour toute requête qui modifie l'état. */
+let sessionToken = null;
+async function token() {
+    if (!sessionToken) {
+        const res = await fetch('/api/token');
+        if (!res.ok) throw new Error('jeton de session indisponible');
+        sessionToken = (await res.json()).token;
+    }
+    return sessionToken;
+}
+
 async function api(path, opts = {}) {
     const init = { method: opts.method || 'GET', headers: {} };
+    if (init.method !== 'GET' && init.method !== 'HEAD') init.headers['X-T2C-Token'] = await token();
     if (opts.body !== undefined) {
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(opts.body);

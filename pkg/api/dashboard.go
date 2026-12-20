@@ -3,7 +3,9 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -43,9 +45,48 @@ type Dashboard struct {
 	node      *node.Node
 	proxyOn   bool
 	volunteer bool
+	token     string // jeton de session exigé par les requêtes qui modifient l'état
 }
 
-func NewDashboard() *Dashboard { return &Dashboard{} }
+// NewDashboard génère un jeton de session aléatoire (32 octets). Il échoue
+// bruyamment si le générateur aléatoire système est indisponible : un jeton
+// prévisible serait pire que pas de démarrage.
+func NewDashboard() *Dashboard {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("api: crypto/rand indisponible: " + err.Error())
+	}
+	return &Dashboard{token: hex.EncodeToString(b[:])}
+}
+
+// tokenHeader : en-tête portant le jeton de session (renvoyé par GET /api/token).
+const tokenHeader = "X-T2C-Token"
+
+// requireToken : toute requête autre que GET/HEAD/OPTIONS (POST, DELETE…)
+// doit présenter le jeton de session, comparé en temps constant.
+func (d *Dashboard) requireToken(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			got := r.Header.Get(tokenHeader)
+			if subtle.ConstantTimeCompare([]byte(got), []byte(d.token)) != 1 {
+				http.Error(w, "jeton de session manquant ou invalide", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (d *Dashboard) handleToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "méthode non autorisée", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]string{"token": d.token})
+}
 
 // Assets : interface web intégrée au binaire (aucun fichier externe, aucune ressource distante).
 func Assets() fs.FS {
@@ -56,6 +97,7 @@ func Assets() fs.FS {
 // APIHandler : routes /api/* (réutilisées par l'application de bureau).
 func (d *Dashboard) APIHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/token", d.handleToken)
 	mux.HandleFunc("/api/status", d.handleStatus)
 	mux.HandleFunc("/api/config", d.handleConfig)
 	mux.HandleFunc("/api/client/start", d.handleStartClient)
@@ -74,7 +116,7 @@ func (d *Dashboard) APIHandler() http.Handler {
 	mux.HandleFunc("/api/update/open", d.handleUpdateOpen)
 	mux.HandleFunc("/api/sites", d.handleSites)
 	mux.HandleFunc("/api/hosting", d.handleHosting)
-	return mux
+	return d.requireToken(mux)
 }
 
 // CleanStaleProxy : au lancement, retire un PAC resté actif après un arrêt

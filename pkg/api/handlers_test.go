@@ -14,7 +14,9 @@ import (
 func appel(t *testing.T, d *Dashboard, method, path, body string) (int, map[string]any) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	d.APIHandler().ServeHTTP(rec, httptest.NewRequest(method, "http://127.0.0.1:9090"+path, strings.NewReader(body)))
+	req := httptest.NewRequest(method, "http://127.0.0.1:9090"+path, strings.NewReader(body))
+	req.Header.Set(tokenHeader, d.token)
+	d.APIHandler().ServeHTTP(rec, req)
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	return rec.Code, out

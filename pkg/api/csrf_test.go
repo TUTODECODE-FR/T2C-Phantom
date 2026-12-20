@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -52,7 +53,9 @@ func TestDashboardGuard(t *testing.T) {
 		t.Fatalf("GET /api/stop : %d", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	d.APIHandler().ServeHTTP(rec, httptest.NewRequest("POST", "http://127.0.0.1:9090/api/stop", nil))
+	req := httptest.NewRequest("POST", "http://127.0.0.1:9090/api/stop", nil)
+	req.Header.Set(tokenHeader, d.token)
+	d.APIHandler().ServeHTTP(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("POST /api/stop : %d", rec.Code)
 	}
@@ -86,5 +89,47 @@ func TestLocalGuard(t *testing.T) {
 		if rec.Header().Get("X-Frame-Options") != "DENY" || rec.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" {
 			t.Fatalf("%+v : en-têtes anti-incrustation absents", c)
 		}
+	}
+}
+
+// Jeton de session : requis pour tout ce qui modifie l'état, pas pour les lectures.
+func TestSessionToken(t *testing.T) {
+	d := NewDashboard()
+	if len(d.token) != 64 {
+		t.Fatalf("jeton de %d caractères hexa, attendu 64 (32 octets)", len(d.token))
+	}
+	if NewDashboard().token == d.token {
+		t.Fatal("jetons identiques entre deux tableaux de bord")
+	}
+	do := func(method, path, tok string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "http://127.0.0.1:9090"+path, nil)
+		if tok != "" {
+			req.Header.Set(tokenHeader, tok)
+		}
+		d.APIHandler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, p := range []string{"/api/setup/ca", "/api/setup/proxy", "/api/client/start", "/api/open", "/api/hosting", "/api/stop", "/api/update/open", "/api/onboarding"} {
+		if c := do("POST", p, ""); c != http.StatusForbidden {
+			t.Errorf("POST %s sans jeton : %d", p, c)
+		}
+		if c := do("POST", p, "faux"); c != http.StatusForbidden {
+			t.Errorf("POST %s jeton faux : %d", p, c)
+		}
+	}
+	if c := do("DELETE", "/api/setup", ""); c != http.StatusForbidden {
+		t.Errorf("DELETE sans jeton : %d", c)
+	}
+	if c := do("POST", "/api/stop", d.token); c != http.StatusOK {
+		t.Errorf("POST avec jeton : %d", c)
+	}
+	if c := do("GET", "/api/status", ""); c != http.StatusOK {
+		t.Errorf("GET sans jeton : %d", c)
+	}
+	rec := httptest.NewRecorder()
+	d.APIHandler().ServeHTTP(rec, httptest.NewRequest("GET", "http://127.0.0.1:9090/api/token", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), d.token) {
+		t.Fatalf("GET /api/token : %d %s", rec.Code, rec.Body.String())
 	}
 }
