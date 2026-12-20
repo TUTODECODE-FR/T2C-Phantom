@@ -40,7 +40,12 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
+      - name: Durcir le runner (audit des connexions sortantes)
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
       - name: Tag existant
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,6 +87,7 @@ jobs:
             name: Linux-amd64
             tags: webkit2_41
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     permissions:
       contents: read
       actions: read # SignPath télécharge l'exécutable non signé de cette exécution
@@ -217,7 +223,12 @@ jobs:
     needs: check
     name: CLI (t2c, t2c-peer)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
+      - name: Durcir le runner (audit des connexions sortantes)
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -262,6 +273,7 @@ jobs:
     needs: cli
     name: CLI macOS (signature + notarisation)
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -302,6 +314,7 @@ jobs:
     needs: [desktop, cli-macos]
     name: Signature Windows (Azure)
     runs-on: windows-latest
+    timeout-minutes: 30
     environment: signature-windows # sujet OIDC fixe, limité aux tags v* dans les réglages
     permissions:
       contents: read
@@ -401,7 +414,12 @@ jobs:
     needs: check
     name: Notes de version
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
+      - name: Durcir le runner (audit des connexions sortantes)
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -422,9 +440,16 @@ jobs:
     needs: [desktop, sign-windows, notes]
     if: github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
+      - name: Durcir le runner (audit des connexions sortantes)
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: "{app-*,cli}"
@@ -437,6 +462,10 @@ jobs:
       - name: Sommes de contrôle
         working-directory: out
         run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Attestation de provenance (Sigstore)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
       - name: Release GitHub
         env:
           GH_TOKEN: ${{ github.token }}
@@ -457,10 +486,15 @@ jobs:
   gitlab:
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
       GITLAB_PROJECT: ${{ vars.GITLAB_PROJECT }}
     steps:
+      - name: Durcir le runner (audit des connexions sortantes)
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
       - name: GitLab configuré ?
         id: cfg
         run: |
