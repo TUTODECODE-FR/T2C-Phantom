@@ -7,11 +7,11 @@ require (
 	github.com/flynn/noise v1.1.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/prometheus/client_golang v1.23.2
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 )
 
-require golang.org/x/net v0.64.0 // indirect
+require golang.org/x/net v0.65.0 // indirect
 
 require (
 	github.com/beorn7/perks v1.0.1 // indirect
