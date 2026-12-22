@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"filippo.io/mldsa"
@@ -57,10 +58,15 @@ func (h *SiteHead) SignPQ(sk *mldsa.PrivateKey) (err error) {
 }
 
 func (h *SiteHead) Verify(root ed25519.PublicKey) error {
-	if h.Deleg == nil || !isHexHash(h.Root) || h.Size <= 0 || h.Size > MaxContentSize {
+	now := time.Now()
+	// Issued borné (même marge que les consignes et les releases) : une date
+	// future, retenue par l'anti-retour des clients, bloquerait toutes les
+	// têtes suivantes du site.
+	if h.Deleg == nil || !isHexHash(h.Root) || h.Size <= 0 || h.Size > MaxContentSize ||
+		h.Issued <= 0 || h.Issued > now.Unix()+60 {
 		return errors.New("trust: tête de site invalide")
 	}
-	s, err := hybridSignerKey(root, h.Deleg, ScopeSite(h.Site), time.Now())
+	s, err := hybridSignerKey(root, h.Deleg, ScopeSite(h.Site), now)
 	if err != nil {
 		return err
 	}
@@ -112,6 +118,13 @@ func (c *Catalog) findID(id string) (*SiteEntry, bool) {
 		}
 	}
 	return nil, false
+}
+
+// DropSite retire le site id de la vue effective et sa tête, sans toucher aux
+// sites de base (forme signée) : site indisponible, reste du catalogue intact.
+func (c *Catalog) DropSite(id string) {
+	c.Sites = slices.DeleteFunc(c.Sites, func(s SiteEntry) bool { return s.ID == id })
+	c.Heads = slices.DeleteFunc(c.Heads, func(h SiteHead) bool { return h.Site == id })
 }
 
 // Base : sites tels que signés par la racine (avant les têtes).

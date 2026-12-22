@@ -112,6 +112,48 @@ func TestSiteHeadRejected(t *testing.T) {
 	}
 }
 
+// Issued nul, négatif ou dans le futur : tête refusée. Une date très lointaine
+// ne doit ni l'emporter sur la tête légitime ni être retenue par l'anti-retour.
+func TestSiteHeadIssuedBounds(t *testing.T) {
+	root, _, svc, d, cat := headFixture(t)
+	now := time.Now().Unix()
+	legit := strings.Repeat("d", 64)
+	for _, issued := range []int64{0, -1, now + 3600, 1<<62 - 1} {
+		c := reload(t, cat)
+		c.Heads = []SiteHead{
+			signedHead(t, svc, d, "repo", legit, now-10),
+			signedHead(t, svc, d, "repo", strings.Repeat("c", 64), issued),
+		}
+		if err := c.Verify(root); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := c.Find("repo"); e.Root != legit || c.HeadIssued("repo") != now-10 {
+			t.Fatalf("issued=%d : tête hors bornes appliquée (%s)", issued, e.Root)
+		}
+	}
+	// petite avance d'horloge du conteneur tolérée
+	h := signedHead(t, svc, d, "repo", legit, now+30)
+	if err := h.Verify(root); err != nil {
+		t.Fatalf("avance de 30 s refusée: %v", err)
+	}
+}
+
+func TestDropSite(t *testing.T) {
+	root, _, svc, d, cat := headFixture(t)
+	cat.Heads = []SiteHead{signedHead(t, svc, d, "repo", strings.Repeat("c", 64), 100)}
+	c := reload(t, cat)
+	if err := c.Verify(root); err != nil {
+		t.Fatal(err)
+	}
+	c.DropSite("repo")
+	if _, ok := c.Find("repo"); ok || len(c.Heads) != 0 || c.HeadIssued("repo") != 0 {
+		t.Fatal("site non retiré")
+	}
+	if _, ok := c.Find("tutodecode"); !ok || len(c.Base()) != 2 {
+		t.Fatal("autres sites ou base touchés")
+	}
+}
+
 func TestDelegatedManifest(t *testing.T) {
 	root, _, svc, d, _ := headFixture(t)
 	m, err := BuildManifest("repo", bytes.NewReader([]byte("contenu")))

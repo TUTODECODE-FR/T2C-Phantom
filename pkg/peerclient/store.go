@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -43,6 +45,10 @@ func NewContentStore(dir string) (*ContentStore, error) {
 		return nil, err
 	}
 	key, err := os.ReadFile(filepath.Join(dir, ".key"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// clé présente mais illisible (droits, disque) : ne rien effacer
+		return nil, fmt.Errorf("peerclient: lecture de la clé locale: %w", err)
+	}
 	if err != nil || len(key) != 32 {
 		key = make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {

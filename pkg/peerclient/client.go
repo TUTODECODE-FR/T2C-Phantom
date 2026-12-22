@@ -13,7 +13,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -77,6 +79,7 @@ type Client struct {
 	closed    bool
 	done      chan struct{}
 	serveSem  chan struct{}
+	auditSem  chan struct{} // audits traités en parallèle (au-delà : ignorés)
 	upload    *rateLimiter
 	served    atomic.Int64 // octets servis à d'autres pairs
 	circ      *circuit     // circuit en oignon actif (mode anonyme)
@@ -182,7 +185,7 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 		pending: map[uint64]*pendingReq{}, outs: map[uint64]*outSession{},
 		tickets: map[string]trust.Ticket{}, done: make(chan struct{}), serveSem: make(chan struct{}, 8),
 		upload: newRateLimiter(opt.UploadBytesPerSec), building: map[uint64]*circuit{},
-		originSem: make(chan struct{}, originSlots),
+		originSem: make(chan struct{}, originSlots), auditSem: make(chan struct{}, auditSlots),
 	}
 	c.policy = opt.Policy
 	c.guard = opt.Guard
@@ -296,7 +299,7 @@ func (c *Client) readLoop() {
 		case wire.TCircCreated, wire.TCircCell, wire.TCircDestroy:
 			c.onCircuitFrame(f)
 		case wire.TAudit:
-			go c.onAudit(f)
+			c.dispatchAudit(f)
 		default:
 			c.handle(f, false)
 		}
@@ -450,22 +453,37 @@ func (c *Client) Catalog(ctx context.Context) (*trust.Catalog, error) {
 			go c.Close()
 		}
 	}
-	present := map[string]bool{}
-	for _, h := range cat.Heads { // tête de site plus ancienne que la dernière vue : refusée
-		if err := c.guard.Accept("head:"+h.Site, uint64(h.Issued)); err != nil {
-			return nil, err
+	if err := guardHeads(c.guard, &cat); err != nil {
+		return nil, err
+	}
+	return &cat, nil
+}
+
+// guardHeads applique l'anti-retour aux têtes de site de cat : une tête plus
+// ancienne que la dernière vue écarte seulement son site ; une tête retirée
+// d'un catalogue pas plus récent fait refuser le catalogue.
+func guardHeads(g *trust.VersionGuard, cat *trust.Catalog) error {
+	present, dropped := map[string]bool{}, map[string]bool{}
+	for _, h := range slices.Clone(cat.Heads) {
+		// tête plus ancienne que la dernière vue : seul ce site est écarté
+		// (le ramener à sa version de base serait aussi un retour arrière)
+		if err := g.Accept("head:"+h.Site, uint64(h.Issued)); err != nil {
+			log.Printf("peerclient: site %q écarté du catalogue : %v", h.Site, err)
+			cat.DropSite(h.Site)
+			dropped[h.Site] = true
+			continue
 		}
-		if err := c.guard.Accept("head-cat:"+h.Site, cat.Version); err != nil {
-			return nil, err
+		if err := g.Accept("head-cat:"+h.Site, cat.Version); err != nil {
+			return err
 		}
 		present[h.Site] = true
 	}
 	for _, s := range cat.Base() { // tête retirée : retour à une version plus ancienne du site
-		if !present[s.ID] && cat.Version <= c.guard.Last("head-cat:"+s.ID) {
-			return nil, fmt.Errorf("trust: tête du site %q retirée du catalogue (refusé)", s.ID)
+		if !present[s.ID] && !dropped[s.ID] && cat.Version <= g.Last("head-cat:"+s.ID) {
+			return fmt.Errorf("trust: tête du site %q retirée du catalogue (refusé)", s.ID)
 		}
 	}
-	return &cat, nil
+	return nil
 }
 
 // revokedList : liste racine la plus récente vue (nil avant le premier catalogue).
@@ -732,6 +750,23 @@ func (c *Client) serve(from string, sid uint64, msg1 []byte) {
 	}
 }
 
+// auditSlots : audits en cours au plus ; un relais qui en envoie davantage ne
+// fait plus créer de goroutine (chacune lit un morceau sur disque).
+const auditSlots = 8
+
+// dispatchAudit traite l'audit hors de la boucle de lecture, sans dépasser
+// auditSlots ; plein, l'audit est abandonné (le relais le comptera sans réponse).
+func (c *Client) dispatchAudit(f *wire.Frame) {
+	select {
+	case c.auditSem <- struct{}{}:
+		go func() {
+			defer func() { <-c.auditSem }()
+			c.onAudit(f)
+		}()
+	default:
+	}
+}
+
 func (c *Client) onAudit(f *wire.Frame) {
 	var hash []byte
 	if c.opt.Store != nil {
@@ -867,7 +902,11 @@ func (c *Client) fetchChunk(ctx context.Context, m *trust.Manifest, i int, hosts
 		data, err := c.FetchFromPeer(cctx, h, m.Root, i)
 		cancel()
 		if err != nil {
-			c.rep.Bad(h.Peer)
+			// non authentifié (délai, transport, refus relayé) : pénalité faible ;
+			// rien si c'est l'appelant qui a annulé
+			if ctx.Err() == nil {
+				c.rep.Slow(h.Peer)
+			}
 			continue
 		}
 		if !m.VerifyChunk(i, data) {

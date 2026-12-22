@@ -8,7 +8,8 @@ import (
 )
 
 // Reputation : score local de chaque pair, vu par ce client.
-// Morceau valide → +1 ; erreur/lenteur → −3 ; morceau faux → ban définitif.
+// Morceau valide → +1 ; pas de réponse (délai, transport) → −1 ; morceau faux
+// (déchiffré, hash différent) → ban définitif.
 type Reputation struct {
 	mu     sync.Mutex
 	score  map[string]int
@@ -21,6 +22,11 @@ func NewReputation() *Reputation {
 
 func (r *Reputation) Good(p string) { r.mu.Lock(); r.score[p]++; r.mu.Unlock() }
 func (r *Reputation) Bad(p string)  { r.mu.Lock(); r.score[p] -= 3; r.mu.Unlock() }
+
+// Slow : échec non authentifié (délai dépassé, erreur de transport). Le relais
+// ou le réseau peut le provoquer chez un pair honnête : pénalité faible, juste
+// assez pour qu'un pair qui ne répond jamais finisse écarté (score ≤ −15).
+func (r *Reputation) Slow(p string) { r.mu.Lock(); r.score[p]--; r.mu.Unlock() }
 func (r *Reputation) Ban(p string)  { r.mu.Lock(); r.banned[p] = true; r.mu.Unlock() }
 
 func (r *Reputation) Banned(p string) bool {
