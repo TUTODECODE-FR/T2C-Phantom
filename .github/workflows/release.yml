@@ -424,6 +424,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # signature Sigstore sans clé (OIDC)
+      attestations: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -437,16 +439,28 @@ jobs:
       - name: Sommes de contrôle
         working-directory: out
         run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Provenance signée (Sigstore)
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+      - name: Provenance jointe à la release
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          # hors de out/ : SHA256SUMS.txt et la copie GitLab ne portent que les binaires
+          mkdir -p prov
+          cp "$BUNDLE" prov/T2C-Phantom.intoto.jsonl
       - name: Release GitHub
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" out/* --clobber -R "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" out/* prov/T2C-Phantom.intoto.jsonl --clobber -R "$GITHUB_REPOSITORY"
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes/notes.md
           else
             # pré-version tant que le réseau n'est pas ouvert au public (variable T2C_PUBLIC_RELEASE=true pour la sortie)
-            gh release create "$TAG" out/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            gh release create "$TAG" out/* prov/T2C-Phantom.intoto.jsonl -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "T2C Phantom $TAG" --notes-file notes/notes.md ${{ vars.T2C_PUBLIC_RELEASE == 'true' && '--latest' || '--prerelease' }}
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
