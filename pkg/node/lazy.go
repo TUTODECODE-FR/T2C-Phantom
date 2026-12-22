@@ -32,6 +32,16 @@ import (
 // MaxServedFile : taille maximale d'un fichier servi (décompressé).
 const MaxServedFile = 96 << 20
 
+// bigFiles : gros fichiers (≥ StreamFrom) gardés en mémoire en même temps par
+// Open, tous sites confondus (au plus 2 × MaxServedFile) ; la place est rendue
+// à la fermeture du fichier.
+var bigFiles = make(chan struct{}, 2)
+
+// bigFileWait : attente maximale d'une place avant de refuser la demande.
+const bigFileWait = 10 * time.Second
+
+var errBusy = errors.New("node: trop de gros fichiers en mémoire, réessayer")
+
 type lazySite struct {
 	n     *Node
 	m     *trust.Manifest
@@ -281,19 +291,29 @@ func (ls *lazySite) Open(name string) (http.File, error) {
 		if f.UncompressedSize64 > MaxServedFile {
 			return nil, fs.ErrPermission
 		}
-		rc, err := f.Open()
+		var release func()
+		if f.UncompressedSize64 >= StreamFrom {
+			// archive/zip refuse de décompresser plus que la taille annoncée
+			t := time.NewTimer(bigFileWait)
+			select {
+			case bigFiles <- struct{}{}:
+				t.Stop()
+				release = func() { <-bigFiles }
+			case <-t.C:
+				return nil, errBusy
+			}
+		}
+		mf, err := readMemFile(f, name)
+		if err != nil && release != nil {
+			release()
+		}
 		if err != nil {
 			return nil, err
 		}
-		defer rc.Close()
-		data, err := io.ReadAll(io.LimitReader(rc, MaxServedFile+1))
-		if err != nil {
-			return nil, err // morceau introuvable, ou contenu ne correspondant pas à sa somme
+		if release != nil {
+			mf.release = sync.OnceFunc(release)
 		}
-		if len(data) > MaxServedFile {
-			return nil, fs.ErrPermission
-		}
-		return &memFile{Reader: bytes.NewReader(data), info: fileInfo{name: path.Base(name), size: int64(len(data)), mod: f.Modified}}, nil
+		return mf, nil
 	}
 	if kids, ok := ls.dirs[name]; ok {
 		return &dirFile{ls: ls, name: name, kids: kids}, nil
@@ -320,12 +340,36 @@ func (i fileInfo) ModTime() time.Time { return i.mod }
 func (i fileInfo) IsDir() bool        { return i.dir }
 func (i fileInfo) Sys() any           { return nil }
 
-type memFile struct {
-	*bytes.Reader
-	info fileInfo
+// readMemFile : contenu entier de f en mémoire (au plus MaxServedFile).
+func readMemFile(f *zip.File, name string) (*memFile, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, MaxServedFile+1))
+	if err != nil {
+		return nil, err // morceau introuvable, ou contenu ne correspondant pas à sa somme
+	}
+	if len(data) > MaxServedFile {
+		return nil, fs.ErrPermission
+	}
+	return &memFile{Reader: bytes.NewReader(data), info: fileInfo{name: path.Base(name), size: int64(len(data)), mod: f.Modified}}, nil
 }
 
-func (f *memFile) Close() error                       { return nil }
+type memFile struct {
+	*bytes.Reader
+	info    fileInfo
+	release func() // rend la place dans bigFiles (nil pour un petit fichier)
+}
+
+func (f *memFile) Close() error {
+	if f.release != nil {
+		f.release()
+	}
+	return nil
+}
+
 func (f *memFile) Readdir(int) ([]fs.FileInfo, error) { return nil, errors.New("pas un dossier") }
 func (f *memFile) Stat() (fs.FileInfo, error)         { return f.info, nil }
 

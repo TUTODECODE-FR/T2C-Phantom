@@ -143,3 +143,18 @@ func TestLoadOrCreateRefuse(t *testing.T) {
 		}
 	}
 }
+
+// Fichier présent mais illisible (ici un dossier) : erreur, pas de nouvelle
+// identité écrite à sa place.
+func TestLoadOrCreateReadError(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "id.json")
+	if err := os.Mkdir(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOrCreate(p, bitsTest); err == nil {
+		t.Fatal("erreur de lecture ignorée")
+	}
+	if st, err := os.Stat(p); err != nil || !st.IsDir() {
+		t.Fatalf("chemin modifié : %v", err)
+	}
+}

@@ -66,3 +66,31 @@ func TestContentStoreEncryptedAtRest(t *testing.T) {
 		t.Fatal("suppression incomplète")
 	}
 }
+
+// Clé présente mais illisible (ici un dossier) : erreur, copies chiffrées
+// gardées. Clé absente : nouvelle clé, anciennes copies illisibles effacées.
+func TestContentStoreKeyReadError(t *testing.T) {
+	dir := t.TempDir()
+	enc := filepath.Join(dir, "x.enc")
+	if err := os.WriteFile(enc, []byte("copie"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, ".key"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewContentStore(dir); err == nil {
+		t.Fatal("erreur de lecture de la clé ignorée")
+	}
+	if _, err := os.Stat(enc); err != nil {
+		t.Fatalf("copie effacée : %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, ".key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewContentStore(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(enc); !os.IsNotExist(err) {
+		t.Fatalf("copie illisible gardée : %v", err)
+	}
+}
