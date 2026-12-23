@@ -1,0 +1,132 @@
+name: Boutiques
+
+# Après chaque release réussie (étiquette vX.Y.Z), envoie les fichiers déjà
+# signés par release.yml vers les boutiques :
+#   - Snap Store (snapcraft.io/t2c-phantom) : canal « beta » pour une
+#     pré-version, « stable » sinon ;
+#   - SourceForge (sourceforge.net/projects/t2c-phantom).
+# Rien n'est recompilé. Lancement manuel possible pour une étiquette existante.
+# Sur une PR qui touche le paquet : snap compilé depuis la dernière release, sans rien publier.
+#
+# Secrets (une boutique sans secret est sautée, avec un avertissement) :
+#   SNAPCRAFT_STORE_CREDENTIALS : sortie de « snapcraft export-login » ;
+#   SF_PRIVATE_KEY : clé SSH privée enregistrée sur le compte SourceForge.
+
+'on':
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  pull_request:
+    paths: [snap/**, .github/workflows/boutiques.yml]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Étiquette de la release (vX.Y.Z)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boutiques-${{ github.event.workflow_run.head_branch || inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release à publier
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    outputs:
+      tag: ${{ steps.r.outputs.tag }}
+      prerelease: ${{ steps.r.outputs.prerelease }}
+    steps:
+      - id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            TAG=$(gh release list -R "$GITHUB_REPOSITORY" -L 1 --json tagName -q '.[0].tagName')
+          fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::étiquette inattendue : $TAG"; exit 1; }
+          pre=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isPrerelease -q .isPrerelease)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+          echo "$TAG (pré-version : $pre)" >> "$GITHUB_STEP_SUMMARY"
+
+  snap:
+    name: Snap Store
+    needs: release
+    runs-on: ubuntu-24.04
+    env:
+      SNAP_PUBLISH: ${{ github.event_name != 'pull_request' && secrets.SNAPCRAFT_STORE_CREDENTIALS != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Fichiers de la release (sommes vérifiées)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          mkdir -p dl paquets
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dl \
+            -p SHA256SUMS.txt -p T2C-Phantom-Linux-amd64.tar.gz -p "t2c-cli-$TAG-linux-amd64.tar.gz"
+          (cd dl && grep -E " \*?(T2C-Phantom-Linux-amd64\.tar\.gz|t2c-cli-$TAG-linux-amd64\.tar\.gz)$" SHA256SUMS.txt | sha256sum -c -)
+          tar -xzf dl/T2C-Phantom-Linux-amd64.tar.gz -C paquets
+          tar -xzf "dl/t2c-cli-$TAG-linux-amd64.tar.gz" -C paquets --strip-components=1
+          ls -l paquets
+          sed -i "s/^version: .*/version: '${TAG#v}'/" snap/snapcraft.yaml
+
+      - uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+        id: build
+
+      - name: Publication
+        if: env.SNAP_PUBLISH == 'true'
+        uses: snapcore/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: ${{ needs.release.outputs.prerelease == 'true' && 'beta' || 'stable' }}
+
+      - name: Identifiants absents
+        if: env.SNAP_PUBLISH != 'true' && github.event_name != 'pull_request'
+        run: |
+          echo "::warning::SNAPCRAFT_STORE_CREDENTIALS absent : snap compilé mais pas publié"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: t2c-phantom-snap
+          path: ${{ steps.build.outputs.snap }}
+
+  sourceforge:
+    name: SourceForge
+    needs: release
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      SF_ON: ${{ secrets.SF_PRIVATE_KEY != '' }}
+    steps:
+      - name: Identifiants absents
+        if: env.SF_ON != 'true'
+        run: |
+          echo "::warning::SF_PRIVATE_KEY absent : SourceForge sauté"
+
+      - name: Envoi des fichiers de la release
+        if: env.SF_ON == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+          SF_PRIVATE_KEY: ${{ secrets.SF_PRIVATE_KEY }}
+        run: |
+          mkdir -p fichiers ~/.ssh
+          chmod 700 ~/.ssh
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D fichiers
+          (cd fichiers && sha256sum -c --ignore-missing SHA256SUMS.txt)
+          printf '%s\n' "$SF_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/sf_key
+          chmod 600 ~/.ssh/sf_key
+          ssh-keyscan frs.sourceforge.net >> ~/.ssh/known_hosts 2>/dev/null
+          rsync -e "ssh -i ~/.ssh/sf_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes" \
+            -av fichiers/ winancher@frs.sourceforge.net:"/home/frs/project/t2c-phantom/$TAG/"
