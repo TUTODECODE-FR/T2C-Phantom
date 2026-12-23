@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=T2C Phantom
+Comment=Réseau de pairs pseudonymes de l'association TUTODECODE
+Exec=t2c-phantom
+Icon=${SNAP}/meta/gui/icon.png
+Categories=Network;
+Terminal=false

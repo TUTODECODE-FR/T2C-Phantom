@@ -1,0 +1,44 @@
+# Paquet snap de T2C Phantom, assemblé à partir des fichiers de la release GitHub
+# (application de bureau et CLI), sans recompiler. .github/workflows/boutiques.yml
+# télécharge ces fichiers dans paquets/ et remplace la version.
+name: t2c-phantom
+title: T2C Phantom
+version: '0'
+summary: Réseau de pairs pseudonymes de l'association TUTODECODE
+description: |
+  T2C Phantom relie des pairs pseudonymes pour consulter des sites signés,
+  servis par des bénévoles audités. Le paquet contient l'application de bureau
+  et les commandes t2c et t2c-peer.
+
+  Projet en test : les versions publiées sont des pré-versions.
+license: AGPL-3.0-only
+website: https://tutodecode.org/projets/t2c-phantom/
+source-code: https://github.com/TUTODECODE-FR/T2C-Phantom
+issues: https://github.com/TUTODECODE-FR/T2C-Phantom/issues
+base: core24
+grade: stable
+confinement: strict
+
+platforms:
+  amd64:
+
+apps:
+  t2c-phantom:
+    command: bin/T2C-Phantom
+    extensions: [gnome]
+    plugs: [network, network-bind]
+  t2c:
+    command: bin/t2c
+    plugs: [network, network-bind, home]
+  t2c-peer:
+    command: bin/t2c-peer
+    plugs: [network, network-bind]
+
+parts:
+  t2c-phantom:
+    plugin: dump
+    source: paquets/
+    organize:
+      T2C-Phantom: bin/T2C-Phantom
+      t2c: bin/t2c
+      t2c-peer: bin/t2c-peer

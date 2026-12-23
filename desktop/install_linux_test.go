@@ -14,3 +14,10 @@ func TestInstallPlanPaquetSysteme(t *testing.T) {
 		t.Error("/tmp : doit proposer l'installation")
 	}
 }
+
+func TestInstallPlanSnap(t *testing.T) {
+	t.Setenv("SNAP", "/snap/t2c-phantom/1")
+	if installPlan("/snap/t2c-phantom/1/T2C-Phantom") != nil {
+		t.Error("snap : ne doit pas proposer de s'installer")
+	}
+}
