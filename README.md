@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://tutodecode.org"><img src="assets/phantom_logo.png" width="112" height="112" alt="T2C Phantom"></a>
+<a href="https://tutodecode.org"><img src="docs/images/banniere.jpg" width="100%" alt="T2C Phantom : Réseau de pairs pseudonymes, en test"></a>
 
 <h1>TUTODECODE / T2C Phantom</h1>
 
