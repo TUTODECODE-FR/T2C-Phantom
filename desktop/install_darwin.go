@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +28,15 @@ func installPlan(exe string) *installer {
 	for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
 		if strings.HasPrefix(bundle, dir+"/") {
 			return nil // déjà dans Applications
+		}
+	}
+	// Déjà installée (souvent : l'original du zip relancé depuis Téléchargements
+	// ou le Dock) : ouvrir la copie installée si elle est au moins aussi récente.
+	mine := bundleVersion(bundle)
+	for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
+		installed := filepath.Join(dir, appName)
+		if v := bundleVersion(installed); v != "" && mine != "" && !versionLess(v, mine) {
+			return &installer{openExisting: func() error { return startDetached("open", installed) }}
 		}
 	}
 	// Lancée depuis le zip téléchargé : macOS l'exécute depuis une copie
@@ -80,6 +91,38 @@ func installPlan(exe string) *installer {
 			return dst, nil
 		},
 	}
+}
+
+var shortVersionRe = regexp.MustCompile(`<key>CFBundleShortVersionString</key>\s*<string>([^<]*)</string>`)
+
+// bundleVersion : CFBundleShortVersionString du bundle ("" si illisible).
+func bundleVersion(bundle string) string {
+	b, err := os.ReadFile(filepath.Join(bundle, "Contents", "Info.plist"))
+	if err != nil {
+		return ""
+	}
+	if m := shortVersionRe.FindSubmatch(b); m != nil {
+		return strings.TrimSpace(string(m[1]))
+	}
+	return ""
+}
+
+// versionLess : a < b en comparant les nombres séparés par des points.
+func versionLess(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) || i < len(pb); i++ {
+		var x, y int
+		if i < len(pa) {
+			x, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, _ = strconv.Atoi(pb[i])
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
 }
 
 // copyBundle : ditto (garde attributs et signature) ; sous App Translocation,

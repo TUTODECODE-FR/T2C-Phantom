@@ -39,6 +39,14 @@ func offerInstall(ctx context.Context) {
 		if plan == nil {
 			return // déjà installée
 		}
+		if plan.openExisting != nil {
+			// une copie installée, aussi récente, existe déjà (lancement depuis
+			// Téléchargements) : on l'ouvre au lieu de redemander l'installation
+			if err := plan.openExisting(); err == nil {
+				runtime.Quit(ctx)
+				return
+			}
+		}
 		choice := ask(ctx, plan.title, plan.message)
 		switch choice {
 		case "install":
@@ -63,6 +71,8 @@ func offerInstall(ctx context.Context) {
 type installer struct {
 	title, message string
 	install        func() (newExe string, err error)
+	// openExisting, si non nil : ouvre la copie déjà installée (pas de question).
+	openExisting func() error
 }
 
 // ask : macOS accepte des boutons personnalisés ; Windows/Linux seulement Oui/Non.
