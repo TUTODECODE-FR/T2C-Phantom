@@ -51,6 +51,9 @@ echo
 breaking=$(printf '%s\n' "$commits" | awk -F'\t' '$2 ~ /^[a-z]+(\([^)]+\))?!: / {print "- " $2 " (" $1 ")"}')
 [ -n "$breaking" ] && printf '### Changements incompatibles\n\n%s\n\n' "$breaking"
 
+# notes de sécurité de cette version (failles, scores, correctifs), si présentes
+if sec=$(git show "$HEAD_REF:docs/securite/$TAG.md" 2>/dev/null); then printf '%s\n\n' "$sec"; fi
+
 section "Nouveautés"                 '^feat([(]|!|:)'
 section "Corrections"                '^fix([(]|!|:)'
 section "Sécurité"                   '^sec(urity)?([(]|!|:)'
@@ -77,6 +80,8 @@ Installation et premiers pas : $URL/blob/$TAG/docs/UTILISATION.md
 
 \`\`\`bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
+# provenance : fichier produit par le workflow public de ce dépôt, à partir de ce commit
+gh attestation verify <fichier> -R $REPO
 \`\`\`
 
 Signature : macOS signé Developer ID et notarisé par Apple ; Windows pas encore signé : SmartScreen affiche un avertissement (« Informations complémentaires » → « Exécuter quand même », après vérification de la somme SHA-256). [Code signing policy]($URL/blob/$TAG/docs/CODE-SIGNING-POLICY.md).
