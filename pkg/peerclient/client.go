@@ -82,7 +82,7 @@ type Client struct {
 	circ      *circuit     // circuit en oignon actif (mode anonyme)
 	originSem chan struct{}
 	building  map[uint64]*circuit
-	vols      []volRelay // relais bénévoles annoncés par le relais d'entrée
+	vols      []volRelay // relais bénévoles (annuaire signé, reçu par la sortie officielle)
 	volAt     time.Time
 	volBad    map[string]time.Time // bénévoles qui n'ont pas répondu (évités 30 min)
 	// volEntryFails : circuits échoués par une entrée bénévole (quittée à 3)
