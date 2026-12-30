@@ -9,11 +9,13 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -32,6 +34,7 @@ func main() {
 	relay := flag.String("relay", "", "URL WebSocket du relais (défaut : relais par défaut du réseau, essayés dans l'ordre)")
 	data := flag.String("data", defaultDataDir(), "dossier de données (identité, copies hébergées) ; défaut : $T2C_DATA_DIR/t2c-peer si la variable est définie")
 	bits := flag.Int("mint-bits", peerid.DefaultMintBits, "PoW d'identité (à la création)")
+	direct := flag.Bool("direct", false, "list/fetch sans circuit anonyme (le relais voit quels sites sont demandés)")
 	flag.Parse()
 	relays = node.DefaultRelays
 	if *relay != "" {
@@ -59,9 +62,19 @@ func main() {
 	defer stop()
 	opt := peerclient.Options{RootKey: rootKey, Guard: trust.NewVersionGuard(filepath.Join(*data, "versions.json"))}
 
+	// list / fetch : par un circuit onion, comme l'application (le relais
+	// d'entrée voit l'adresse, jamais les sites demandés). « host » reste
+	// direct : un bénévole s'annonce sous son identité permanente.
+	anon := opt
+	if keys := relayKeys(relays); !*direct && len(keys) >= 2 {
+		anon.Anonymous, anon.Relays = true, keys
+	} else if !*direct {
+		fmt.Fprintln(os.Stderr, "attention : moins de deux relais à clé connue, pas de circuit anonyme possible (-direct pour taire cet avertissement)")
+	}
+
 	switch flag.Arg(0) {
 	case "list":
-		c := dial(ctx, *relay, id, opt)
+		c := dial(ctx, *relay, id, anon)
 		defer c.Close()
 		cat, err := c.Catalog(ctx)
 		if err != nil {
@@ -77,7 +90,7 @@ func main() {
 		if flag.NArg() != 3 {
 			die("usage: t2c-peer fetch <site> <dossier>")
 		}
-		c := dial(ctx, *relay, id, opt)
+		c := dial(ctx, *relay, id, anon)
 		defer c.Close()
 		cat, err := c.Catalog(ctx)
 		if err != nil {
@@ -150,10 +163,16 @@ func dial(ctx context.Context, _ string, id *peerid.Identity, opt peerclient.Opt
 }
 
 func dialAny(ctx context.Context, id *peerid.Identity, opt peerclient.Options) (*peerclient.Client, error) {
-	var last error
+	last := fmt.Errorf("aucun relais utilisable (circuit anonyme : clés des relais requises, ou -direct)")
 	for _, u := range relays {
+		o := opt
+		if o.Anonymous {
+			if o.EntryKey = entryKeyOf(u, o.Relays); !peerclient.AnonymityPossible(o.EntryKey, o.Relays) {
+				continue
+			}
+		}
 		dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		c, err := peerclient.Dial(dctx, u, id, opt)
+		c, err := peerclient.Dial(dctx, u, id, o)
 		cancel()
 		if err == nil {
 			return c, nil
@@ -178,4 +197,30 @@ func defaultDataDir() string {
 		return filepath.Join(d, "t2c-peer")
 	}
 	return ".t2c-peer"
+}
+
+// relayKeys : relais dont l'adresse épingle la clé (« #k=<hex> »).
+func relayKeys(list []string) []peerclient.RelayKey {
+	var out []peerclient.RelayKey
+	for _, e := range list {
+		u, frag, ok := strings.Cut(e, "#")
+		if !ok || !strings.HasPrefix(frag, "k=") {
+			continue
+		}
+		if k, err := trust.ParsePublicKey(strings.TrimPrefix(frag, "k=")); err == nil {
+			out = append(out, peerclient.RelayKey{URL: u, Key: k})
+		}
+	}
+	return out
+}
+
+// entryKeyOf : clé épinglée du relais u (avec ou sans « #k= »).
+func entryKeyOf(u string, keys []peerclient.RelayKey) ed25519.PublicKey {
+	base, _, _ := strings.Cut(u, "#")
+	for _, r := range keys {
+		if r.URL == base {
+			return r.Key
+		}
+	}
+	return nil
 }
