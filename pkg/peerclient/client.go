@@ -419,6 +419,14 @@ func (c *Client) Catalog(ctx context.Context) (*trust.Catalog, error) {
 	if cat.Relays == nil && cat.Version <= c.guard.Last("relays-cat") {
 		return nil, errors.New("trust: liste de relais retirée du catalogue (refusé)")
 	}
+	if cat.Relays == nil {
+		// liste retirée (champ hors signature) : la révocation se vérifie avec
+		// la dernière liste racine vue, sinon une clé révoquée redeviendrait
+		// valable dès qu'un intermédiaire ôte la liste
+		if err := revokedInCatalog(&cat, c.revokedList()); err != nil {
+			return nil, err
+		}
+	}
 	if cat.Relays != nil {
 		if err := c.guard.Accept("relays", cat.Relays.Version); err != nil {
 			return nil, err
@@ -437,6 +445,11 @@ func (c *Client) Catalog(ctx context.Context) (*trust.Catalog, error) {
 	}
 	if cat.Policy != nil {
 		if err := c.guard.Accept("policy:"+cat.Policy.Signer(), cat.Policy.Version); err != nil {
+			return nil, err
+		}
+		// tous signataires confondus : des consignes plus anciennes que celles
+		// en vigueur (autre clé de service) ne les remplacent pas
+		if err := c.guard.Accept("policy-issued", uint64(cat.Policy.Issued)); err != nil {
 			return nil, err
 		}
 		c.mu.Lock()
@@ -1026,4 +1039,24 @@ func StoreDir(c *Client) string {
 		return ""
 	}
 	return c.opt.Store.Dir
+}
+
+// revokedInCatalog : erreur si une tête, des consignes ou une release du
+// catalogue sont signées par une clé que rl révoque.
+func revokedInCatalog(cat *trust.Catalog, rl *trust.RelayList) error {
+	if rl == nil {
+		return nil
+	}
+	for _, h := range cat.Heads {
+		if rl.Revokes(h.Signer()) {
+			return fmt.Errorf("trust: tête du site %q signée par une clé révoquée (refusé)", h.Site)
+		}
+	}
+	if cat.Policy != nil && rl.Revokes(cat.Policy.Signer()) {
+		return errors.New("trust: consignes signées par une clé révoquée (refusé)")
+	}
+	if cat.RelayRelease != nil && rl.Revokes(cat.RelayRelease.Signer()) {
+		return errors.New("trust: release signée par une clé révoquée (refusé)")
+	}
+	return nil
 }

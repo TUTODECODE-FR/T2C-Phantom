@@ -165,3 +165,17 @@ func TestRelayList(t *testing.T) {
 		}
 	}
 }
+
+// Tête datée loin dans le futur : écartée (elle gèlerait le compteur anti-retour arrière).
+func TestSiteHeadFutureIgnored(t *testing.T) {
+	root, _, svc, d, cat := headFixture(t)
+	far := time.Now().Add(48 * time.Hour).Unix()
+	cat.Heads = []SiteHead{signedHead(t, svc, d, "repo", strings.Repeat("c", 64), far)}
+	c := reload(t, cat)
+	if err := c.Verify(root); err != nil {
+		t.Fatal(err)
+	}
+	if c.HeadIssued("repo") != 0 {
+		t.Fatal("tête du futur appliquée")
+	}
+}

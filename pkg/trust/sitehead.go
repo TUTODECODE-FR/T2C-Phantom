@@ -86,10 +86,14 @@ func (m *Manifest) SignDelegated(priv ed25519.PrivateKey, d *Delegation) error {
 // applyHeads remplace la racine des sites par celle de leur tête valide la plus
 // récente. Une tête invalide est ignorée (le site garde sa version signée par
 // la racine) : un conteneur compromis ne peut toucher qu'à son propre site.
+//
+// Une tête datée de plus d'une heure dans le futur est écartée : le compteur
+// anti-retour arrière, mémorisé sur disque, gèlerait sinon le site.
 func (c *Catalog) applyHeads(root ed25519.PublicKey) {
 	best := map[string]SiteHead{}
+	horizon := time.Now().Add(MaxFutureSkew).Unix()
 	for _, h := range c.Heads {
-		if _, ok := c.findID(h.Site); !ok || h.Verify(root) != nil || c.Relays.revoked(h.Signer()) {
+		if _, ok := c.findID(h.Site); !ok || h.Verify(root) != nil || c.Relays.revoked(h.Signer()) || h.Issued > horizon {
 			continue
 		}
 		if b, ok := best[h.Site]; !ok || h.Issued > b.Issued {
@@ -142,3 +146,6 @@ func (c Catalog) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(r)
 }
+
+// MaxFutureSkew : avance maximale tolérée sur une date signée (têtes, consignes).
+const MaxFutureSkew = time.Hour

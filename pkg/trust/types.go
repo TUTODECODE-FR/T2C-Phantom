@@ -188,7 +188,8 @@ func (c *Catalog) Verify(pub ed25519.PublicKey) error {
 	if c.Policy != nil {
 		// consignes invalides ou d'une clé révoquée : ignorées ; expirées mais
 		// authentiques : gardées (exclusions et urgence seulement, voir live)
-		if err := c.Policy.Verify(pub, time.Now()); err != nil && !errors.Is(err, ErrPolicyExpired) || c.Relays.revoked(c.Policy.Signer()) {
+		if err := c.Policy.Verify(pub, time.Now()); err != nil && !errors.Is(err, ErrPolicyExpired) || c.Relays.revoked(c.Policy.Signer()) ||
+			c.Policy.Issued > time.Now().Add(MaxFutureSkew).Unix() {
 			c.Policy = nil
 		}
 	}
