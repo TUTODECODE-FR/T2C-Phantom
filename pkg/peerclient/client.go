@@ -87,6 +87,7 @@ type Client struct {
 	volBad    map[string]time.Time // bénévoles qui n'ont pas répondu (évités 30 min)
 	// volEntryFails : circuits échoués par une entrée bénévole (quittée à 3)
 	volEntryFails int
+	auditSem      chan struct{}        // vérifications TAudit en cours (auditSlots au plus)
 	pqRelays      map[string]bool      // relays seen answering the hybrid handshake (no fallback since)
 	policy        *trust.NetworkPolicy // consignes réseau du dernier catalogue vérifié
 	rootList      *trust.RelayList     // liste racine du dernier catalogue (clés de service révoquées)
@@ -184,7 +185,7 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 		pending: map[uint64]*pendingReq{}, outs: map[uint64]*outSession{},
 		tickets: map[string]trust.Ticket{}, done: make(chan struct{}), serveSem: make(chan struct{}, 8),
 		upload: newRateLimiter(opt.UploadBytesPerSec), building: map[uint64]*circuit{},
-		originSem: make(chan struct{}, originSlots),
+		originSem: make(chan struct{}, originSlots), auditSem: make(chan struct{}, auditSlots),
 	}
 	c.policy = opt.Policy
 	c.guard = opt.Guard
@@ -237,7 +238,13 @@ func (c *Client) handshake() error {
 		return err
 	}
 	if f.T == wire.TError && f.H.Err == wire.ErrObsolete {
-		return &ObsoleteError{Notice: c.obsoleteNotice(f.Data)}
+		// seul un avis signé par la racine, qui place vraiment notre version
+		// sous le minimum, met l'application en attente (1 h) : un relais
+		// malveillant ne peut plus la bloquer d'un simple message
+		if n := c.obsoleteNotice(f.Data); n != nil && n.Refuses(c.opt.AppVersion, true) {
+			return &ObsoleteError{Notice: n}
+		}
+		return errors.New("relais : version déclarée obsolète sans avis signé valable")
 	}
 	if f.T == wire.TError {
 		return errors.New("relais: " + f.H.Err)
@@ -298,7 +305,16 @@ func (c *Client) readLoop() {
 		case wire.TCircCreated, wire.TCircCell, wire.TCircDestroy:
 			c.onCircuitFrame(f)
 		case wire.TAudit:
-			go c.onAudit(f)
+			// nombre borné de vérifications en parallèle : au-delà, la
+			// demande est ignorée (un relais ne peut pas épuiser la mémoire)
+			select {
+			case c.auditSem <- struct{}{}:
+				go func() {
+					defer func() { <-c.auditSem }()
+					c.onAudit(f)
+				}()
+			default:
+			}
 		default:
 			c.handle(f, false)
 		}
@@ -1060,3 +1076,6 @@ func revokedInCatalog(cat *trust.Catalog, rl *trust.RelayList) error {
 	}
 	return nil
 }
+
+// auditSlots : vérifications d'audit traitées en même temps, au plus.
+const auditSlots = 4
