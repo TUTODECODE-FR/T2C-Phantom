@@ -133,6 +133,7 @@ func (n *Node) SetHosting(h Hosting) error {
 		return err
 	}
 	n.mu.Lock()
+	toMaximal := n.hosting.AnonMode != peerclient.ModeMaximal && h.AnonMode == peerclient.ModeMaximal
 	n.hosting = h
 	c := n.client
 	viaVolunteer, temp := n.entryVol, n.entryTemp
@@ -144,6 +145,15 @@ func (n *Node) SetHosting(h Hosting) error {
 		return nil
 	}
 	if c != nil {
+		if toMaximal {
+			// circuit en cours peut-être bâti avec des bénévoles : remplacé
+			// tout de suite par un circuit d'officiels
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_ = c.RenewCircuit(ctx)
+			}()
+		}
 		go n.reconcile(context.Background(), c)
 	}
 	return nil

@@ -83,10 +83,12 @@ func (n *Node) SiteFS(ctx context.Context, domain string) (http.FileSystem, *tru
 		return nil, nil, err
 	}
 	var ra io.ReaderAt = ls
-	if data, _ := n.store.Read(e.Root); data != nil { // copie hébergée (revérifiée à la lecture)
+	// copie hébergée (revérifiée à la lecture). Pas de demande d'hébergement
+	// déclenchée par la visite : envoyée hors circuit, sous l'identité
+	// permanente, elle dirait au relais quel site le membre ouvre ; la boucle
+	// d'hébergement (reconcile, indépendante de la navigation) s'en charge.
+	if data, _ := n.store.Read(e.Root); data != nil {
 		ra = bytes.NewReader(data)
-	} else if n.hostingPrefs().wants(e.ID) {
-		go n.hostInBackground(c, e) // bénévole : copie complète en arrière-plan, la page s'affiche déjà
 	}
 	zr, err := zip.NewReader(ra, m.Size)
 	if err != nil {
@@ -102,27 +104,6 @@ func (n *Node) SiteFS(ctx context.Context, domain string) (http.FileSystem, *tru
 	n.mu.Unlock()
 	go n.notePeers(context.Background(), c, e.Root)
 	return ls, e, nil
-}
-
-func (n *Node) hostInBackground(c *peerclient.Client, e *trust.SiteEntry) {
-	n.mu.Lock()
-	lk := n.fetching[e.Root]
-	if lk == nil {
-		lk = &sync.Mutex{}
-		n.fetching[e.Root] = lk
-	}
-	n.mu.Unlock()
-	if !lk.TryLock() {
-		return // déjà en cours
-	}
-	defer lk.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer cancel()
-	if _, err := c.Host(ctx, e.ID); err != nil {
-		n.setErr(fmt.Errorf("bénévolat %s: %w", e.ID, err))
-		return
-	}
-	n.saveTickets(c.Tickets())
 }
 
 func (ls *lazySite) index(zr *zip.Reader) {

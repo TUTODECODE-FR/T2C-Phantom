@@ -263,6 +263,9 @@ func (n *Node) run(ctx context.Context) {
 			UploadBytesPerSec: n.hostingPrefs().MaxUploadKBs * 1024,
 			Anonymous:         anon, EntryKey: entry, Relays: keys, AvoidRelay: n.hiddenRelayKey(),
 			AnonMode: n.hostingPrefs().AnonMode, AppVersion: n.cfg.AppVersion,
+			// mode d'anonymat lu à chaque circuit : un passage en Maximal
+			// s'applique sans attendre la reconnexion
+			AnonModeFunc: func() string { return n.hostingPrefs().AnonMode },
 		})
 		cancel()
 		var obs *peerclient.ObsoleteError
@@ -503,15 +506,8 @@ func (n *Node) SiteDir(ctx context.Context, domain string) (string, *trust.SiteE
 		return "", nil, err
 	}
 	// copie déjà hébergée (et revérifiée à la lecture) : rien à télécharger
+	// (pas de demande d'hébergement liée à la visite : voir lazy.go)
 	data, _ := n.store.Read(e.Root)
-	if data == nil && n.hostingPrefs().wants(e.ID) {
-		if _, err := c.Host(ctx, e.ID); err != nil {
-			n.setErr(fmt.Errorf("bénévolat %s: %w", e.ID, err))
-		} else {
-			n.saveTickets(c.Tickets())
-			data, _ = n.store.Read(e.Root)
-		}
-	}
 	if data == nil {
 		blob, _, st, err := c.Fetch(ctx, e.Root)
 		n.addStats(st)
