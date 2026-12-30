@@ -253,14 +253,14 @@ Un argument que Tor n'a pas : **un relais T2C ne transporte que du contenu sign�
   - une **mise à jour ordinaire** est simplement signalée : pas besoin d'avoir toujours la dernière version, tout continue de fonctionner ;
   - une **mise à jour importante** (faille corrigée) est annoncée clairement, avec un bouton pour la télécharger ;
   - si une faille met **les autres membres** en danger, l'avis fixe une **version minimale** : en dessous, les relais refusent l'application, qui explique pourquoi et comment se mettre à jour.
-- Les relais bénévoles peuvent choisir « mises à jour automatiques » (par défaut) ou « me prévenir seulement ». Le code est public, et chaque version peut être reconstruite à l'identique pour vérifier qu'elle correspond au code.
+- Les relais bénévoles peuvent choisir « mises à jour automatiques » (par défaut) ou « me prévenir seulement ». Le code est public. Chaque binaire publié porte une attestation de provenance GitHub (`gh attestation verify`) qui le relie au commit et au workflow qui l'ont produit ; la reconstruction à l'identique (build reproductible) n'est pas encore vérifiée.
 
 ### 8.6 Au bout du chantier
 
-T2C Phantom sera **un réseau de diffusion du savoir de TUTODECODE porté par ses membres** :
+Objectif (pas encore atteint, voir les limites ci-dessous) : T2C Phantom sera **un réseau de diffusion du savoir de TUTODECODE porté par ses membres** :
 
 - chaque application soutient l'anonymat de tous, les bénévoles hébergent, les relais volontaires transportent ;
-- **sans point unique** à abattre ni à acheter : si les relais de l'association tombent, ceux des membres prennent le relais ;
+- **sans point unique** à abattre ni à acheter : si les relais de l'association tombent, ceux des membres prennent le relais (aujourd'hui, la clé racine et le serveur d'origine restent des points uniques) ;
 - **inaltérable** : tout est signé par une clé unique, hors ligne ;
 - **anonyme par défaut**, et d'autant plus fort qu'il y a de membres ;
 - **à jour tout seul**, sans jamais accepter une version non signée.
@@ -271,7 +271,7 @@ T2C Phantom sera **un réseau de diffusion du savoir de TUTODECODE porté par se
 - **L'anonymat repose sur la diversité des relais** : un adversaire qui contrôlerait à la fois l'entrée et la sortie d'un circuit pourrait corréler. Les relais cachés des membres et les règles de choix des circuits rendent cela de plus en plus coûteux à mesure que le réseau grandit, sans le rendre impossible, comme pour Tor.
 - **Le relais caché utilise un peu de débit** chez chaque membre (plafonné, désactivable).
 - **Tout maillon peut couper le service** ; seule la multiplication des relais et des bénévoles y répond.
-- **La clé racine est le point critique** : volée et cassée, elle permettrait de tout signer. Il n'existe pas encore de révocation : il faudrait publier de nouvelles applications.
+- **La clé racine est le point critique** : volée et cassée, elle permettrait de tout signer. Les clés de site, de service et de relais sont révocables par la racine ; la clé racine elle-même ne l'est pas : la remplacer imposerait de publier de nouvelles applications.
 - **Plus lent qu'un site classique** au premier chargement : c'est le prix de l'anonymat et de la vérification.
 
 ## 10. Idées pour la suite
