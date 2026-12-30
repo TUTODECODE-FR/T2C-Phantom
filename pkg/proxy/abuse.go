@@ -20,6 +20,7 @@ const (
 	spoofThrottleAt = 8
 	tamperSignalAt  = 3
 	maxEventsKept   = 50
+	maxSpoofedNames = 256
 )
 
 type abuseEvent struct {
@@ -32,6 +33,7 @@ type abuseEvent struct {
 
 type clientBucket struct {
 	spoof          int
+	spoofAt        time.Time // dernière fausse demande (le compteur retombe après abuseWindow)
 	tamper         int
 	hits           []time.Time
 	throttledUntil time.Time
@@ -44,6 +46,11 @@ type AbuseWatch struct {
 	mu      sync.Mutex
 	clients map[string]*clientBucket
 	events  []abuseEvent
+	// spoofed : noms hors catalogue demandés en boucle, refusés sans
+	// résolution jusqu'à l'échéance. Le verrou porte sur le NOM, jamais sur
+	// le navigateur : une page web qui demande 8 faux noms .t2c ne bloque
+	// plus l'accès du membre aux vrais sites.
+	spoofed map[string]time.Time
 }
 
 var GlobalAbuse = &AbuseWatch{clients: make(map[string]*clientBucket)}
@@ -168,7 +175,11 @@ func (a *AbuseWatch) RecordSpoof(r *http.Request, domain string) (signaled bool,
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	b := a.bucket(key)
+	if now.Sub(b.spoofAt) > abuseWindow {
+		b.spoof, b.signaled = 0, false
+	}
 	b.spoof++
+	b.spoofAt = now
 	detail := "faux CONNECT " + domain
 	a.push(abuseEvent{At: now, Kind: "spoof", Client: key, Detail: detail, Strikes: b.spoof})
 
@@ -186,9 +197,28 @@ func (a *AbuseWatch) RecordSpoof(r *http.Request, domain string) (signaled bool,
 	}
 	if b.spoof >= spoofThrottleAt {
 		throttled = true
-		b.throttledUntil = now.Add(abuseWindow)
+		if a.spoofed == nil {
+			a.spoofed = map[string]time.Time{}
+		}
+		if len(a.spoofed) >= maxSpoofedNames {
+			for d, until := range a.spoofed {
+				if now.After(until) {
+					delete(a.spoofed, d)
+				}
+			}
+		}
+		if len(a.spoofed) < maxSpoofedNames {
+			a.spoofed[domain] = now.Add(abuseWindow)
+		}
 	}
 	return signaled, throttled
+}
+
+// SpoofThrottled : nom hors catalogue déjà demandé en boucle (refus sans résolution).
+func (a *AbuseWatch) SpoofThrottled(domain string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return time.Now().Before(a.spoofed[domain])
 }
 
 // Reset clears throttle/spoof counters (redémarrage logique sans tuer le process).
@@ -196,6 +226,7 @@ func (a *AbuseWatch) Reset() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.clients = make(map[string]*clientBucket)
+	a.spoofed = nil
 	a.events = nil
 }
 

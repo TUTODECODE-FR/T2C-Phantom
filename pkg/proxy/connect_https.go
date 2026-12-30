@@ -41,6 +41,10 @@ func (s *Server) handleConnectHTTPS(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "Proxy T2C: uniquement HTTPS *.t2c", http.StatusForbidden)
 		return
 	}
+	if GlobalAbuse.SpoofThrottled(domain) {
+		http.Error(w, "HTTPS refusé : nom hors catalogue (demandes répétées)", http.StatusForbidden)
+		return
+	}
 	ctx, cancel := context.WithTimeout(req.Context(), 15*time.Second)
 	_, err := s.Node.Resolve(ctx, domain)
 	cancel()
