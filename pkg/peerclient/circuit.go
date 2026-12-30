@@ -270,12 +270,11 @@ func (c *Client) buildFromVolunteerEntry(ctx context.Context, official []ed25519
 				if ci, err := c.buildPath(ctx, []ed25519.PublicKey{entry, x.key, y.key}); err == nil {
 					return ci, nil
 				}
-				c.badVolunteer(x.key)
-				c.badVolunteer(y.key)
+				c.volunteerEntryFailed()
 			} else if ci, err := c.buildPath(ctx, []ed25519.PublicKey{entry, o, y.key}); err == nil {
 				return ci, nil
 			} else {
-				c.badVolunteer(y.key)
+				c.volunteerEntryFailed()
 			}
 		}
 	}
@@ -346,6 +345,10 @@ func pickWeighted(vs []volRelay, now time.Time, ok func(volRelay) bool) (volRela
 // le circuit à une SORTIE OFFICIELLE. Demande directe seulement pour amorcer,
 // sans circuit encore, et seulement à un relais d'entrée officiel ; une entrée
 // bénévole sans circuit n'en sert aucun (premier circuit : officiels seulement).
+// volMaxAge : âge maximal de l'annuaire servi tant qu'on ne peut pas le
+// rafraîchir (sortie bénévole).
+const volMaxAge = 30 * time.Minute
+
 func (c *Client) volunteers(ctx context.Context) []volRelay {
 	c.mu.Lock()
 	if time.Since(c.volAt) < 2*time.Minute {
@@ -353,9 +356,10 @@ func (c *Client) volunteers(ctx context.Context) []volRelay {
 		c.mu.Unlock()
 		return v
 	}
-	cached := c.vols
+	cached, volAt := c.vols, c.volAt
 	c.mu.Unlock()
 	var out []volRelay
+	var entryKey ed25519.PublicKey
 	vctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	req := &wire.Frame{T: wire.TGet, H: wire.Header{Kind: wire.KindVolunteers}}
@@ -365,13 +369,21 @@ func (c *Client) volunteers(ctx context.Context) []volRelay {
 	switch {
 	case c.opt.Anonymous && ci != nil:
 		if !isOfficial(ci.keys[len(ci.keys)-1], c.opt.Relays) {
-			return cached // sortie bénévole : on attend un circuit à sortie officielle
+			// sortie bénévole : on attend un circuit à sortie officielle ; une
+			// liste trop ancienne n'est plus servie (circuit suivant : officiels,
+			// donc sortie officielle et rafraîchissement).
+			if time.Since(volAt) > volMaxAge {
+				return nil
+			}
+			return cached
 		}
+		entryKey = ci.keys[0]
 		r, err = c.requestVia(vctx, req, true)
-	case len(c.opt.EntryKey) > 0 && !isOfficial(c.opt.EntryKey, c.opt.Relays):
-		return nil // entrée bénévole, pas encore de circuit : jamais sa liste à elle
 	default:
-		r, err = c.requestVia(vctx, req, false)
+		// pas encore de circuit (ou mode non anonyme) : jamais la liste fournie
+		// par le relais d'entrée lui-même, qui voit notre adresse et choisirait
+		// alors milieu et sortie. Premier circuit : officiels seulement.
+		return nil
 	}
 	if err == nil {
 		var vl trust.VolunteerList
@@ -379,7 +391,10 @@ func (c *Client) volunteers(ctx context.Context) []volRelay {
 		if json.Unmarshal(r.Data, &vl) == nil {
 			signer, _ = trust.ParsePublicKey(vl.Relay)
 		}
-		if signer != nil && isOfficial(signer, c.opt.Relays) && vl.Verify(signer, time.Now()) == nil {
+		// signée par un officiel AUTRE que notre entrée : l'entrée voit notre
+		// adresse, elle ne doit jamais choisir les relais suivants.
+		if signer != nil && isOfficial(signer, c.opt.Relays) && !signer.Equal(entryKey) && !signer.Equal(c.opt.EntryKey) &&
+			vl.Verify(signer, time.Now()) == nil {
 			for _, e := range vl.Volunteers {
 				if pk, err := trust.ParsePublicKey(e.Key); err == nil {
 					v := volRelay{key: pk, family: e.Family, since: time.Unix(e.Since, 0), exit: e.Exit}
@@ -437,6 +452,22 @@ func (c *Client) PublicVolunteers(ctx context.Context) []PublicVolunteer {
 	}
 	return out
 }
+
+// volunteerEntryFailed : un circuit par une entrée bénévole a échoué. On ne
+// blâme ni le milieu ni la sortie (l'entrée pourrait faire échouer exprès les
+// circuits vers des relais honnêtes pour ne laisser que ses complices) : c'est
+// l'entrée qui est comptée, et quittée après maxVolEntryFails échecs.
+func (c *Client) volunteerEntryFailed() {
+	c.mu.Lock()
+	c.volEntryFails++
+	leave := c.volEntryFails >= maxVolEntryFails
+	c.mu.Unlock()
+	if leave {
+		go c.Close()
+	}
+}
+
+const maxVolEntryFails = 3
 
 func (c *Client) badVolunteer(v ed25519.PublicKey) {
 	c.mu.Lock()

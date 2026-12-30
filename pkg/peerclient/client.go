@@ -85,9 +85,11 @@ type Client struct {
 	vols      []volRelay // relais bénévoles annoncés par le relais d'entrée
 	volAt     time.Time
 	volBad    map[string]time.Time // bénévoles qui n'ont pas répondu (évités 30 min)
-	pqRelays  map[string]bool      // relays seen answering the hybrid handshake (no fallback since)
-	policy    *trust.NetworkPolicy // consignes réseau du dernier catalogue vérifié
-	rootList  *trust.RelayList     // liste racine du dernier catalogue (clés de service révoquées)
+	// volEntryFails : circuits échoués par une entrée bénévole (quittée à 3)
+	volEntryFails int
+	pqRelays      map[string]bool      // relays seen answering the hybrid handshake (no fallback since)
+	policy        *trust.NetworkPolicy // consignes réseau du dernier catalogue vérifié
+	rootList      *trust.RelayList     // liste racine du dernier catalogue (clés de service révoquées)
 }
 
 // pendingReq : requête en attente de réponse. Une réponse n'est acceptée que
