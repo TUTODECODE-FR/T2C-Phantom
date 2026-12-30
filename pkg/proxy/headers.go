@@ -123,7 +123,10 @@ func refuseProbe(w http.ResponseWriter, r *http.Request) {
 			`<p><a href="` + htmlEscape(target) + `">Ouvrir quand même cette page .t2c</a></p>`))
 		return
 	}
-	http.Error(w, "Proxy T2C : requête venue d'un site hors .t2c refusée", http.StatusForbidden)
+	// sous-ressource (image, script, fetch…) : aucune réponse HTTP, la
+	// connexion est coupée comme pour un nom .t2c inconnu sans T2C (sinon
+	// l'erreur elle-même trahirait la présence du proxy)
+	panic(http.ErrAbortHandler)
 }
 
 func htmlEscape(s string) string {

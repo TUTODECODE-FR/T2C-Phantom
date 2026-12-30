@@ -65,7 +65,18 @@ func Observe(prev, cur node.Status) {
 // StartMetricsServer : /metrics sur addr (ex. 127.0.0.1:2112 — jamais exposé publiquement).
 func StartMetricsServer(addr string) {
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.Handler())
+	prom := promhttp.Handler()
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		// DNS rebinding : un site qui ferait pointer son nom sur 127.0.0.1
+		// lirait les métriques ; seul l'hôte d'écoute est servi, et jamais
+		// à une page web
+		if r.Host != addr || r.Header.Get("Origin") != "" {
+			http.Error(w, "interdit", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		prom.ServeHTTP(w, r)
+	})
 	log.Printf("métriques Prometheus sur http://%s/metrics", addr)
 	// nosemgrep: use-tls -- écoute 127.0.0.1 uniquement
 	if err := http.ListenAndServe(addr, mux); err != nil {

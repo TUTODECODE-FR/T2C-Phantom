@@ -84,6 +84,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	// fichier PAC : n'envoie que les *.t2c au proxy (configuration automatique)
 	if req.URL.Path == "/proxy.pac" && (req.URL.Host == "" || req.Host == s.Addr) {
+		// chargé par le système ou le navigateur (sans en-têtes de page web) ;
+		// une page du web ouvert qui le demande pour savoir si T2C tourne
+		// n'obtient qu'une connexion coupée, comme sans proxy
+		if pacProbe(req) {
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(sysint.PAC(s.Addr)))
@@ -127,4 +134,17 @@ func (s *Server) httpsUpgrade(req *http.Request, domain string) (string, bool) {
 		}
 	}
 	return "https://" + domain + path, true
+}
+
+// pacProbe : demande du fichier PAC venue d'une page web (Origin, ou
+// Sec-Fetch-Site autre que « none » / même origine).
+func pacProbe(r *http.Request) bool {
+	if r.Header.Get("Origin") != "" {
+		return true
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "none", "same-origin":
+		return false
+	}
+	return true
 }

@@ -87,13 +87,17 @@ func TestCrossSiteProbeRefused(t *testing.T) {
 			req.Header.Set(k, v)
 		}
 		rec := httptest.NewRecorder()
-		s.serveSite(rec, req, "tutodecode.t2c")
-		denied := rec.Code == http.StatusForbidden
+		aborted := serveAborts(func() { s.serveSite(rec, req, "tutodecode.t2c") })
+		denied := aborted || rec.Code == http.StatusForbidden
 		if denied != c.deny {
 			t.Fatalf("%s : HTTP %d", c.name, rec.Code)
 		}
 		if c.deny && cs.calls.Load() != 0 {
 			t.Fatalf("%s : le réseau a été sollicité avant le refus", c.name)
+		}
+		// sous-ressource refusée : connexion coupée, aucune réponse HTTP
+		if aborted && req.Header.Get("Sec-Fetch-Dest") == "document" {
+			t.Fatalf("%s : navigation coupée au lieu de la page d'avertissement", c.name)
 		}
 		if rec.Header().Get("Content-Security-Policy") == "" {
 			t.Fatalf("%s : refus sans CSP", c.name)
@@ -121,8 +125,8 @@ func TestCrossSiteProbeRefused(t *testing.T) {
 			req.Header.Set(k, v)
 		}
 		rec := httptest.NewRecorder()
-		s.serveSite(rec, req, "tutodecode.t2c")
-		if denied := rec.Code == http.StatusForbidden; denied != c.deny {
+		aborted := serveAborts(func() { s.serveSite(rec, req, "tutodecode.t2c") })
+		if denied := aborted || rec.Code == http.StatusForbidden; denied != c.deny {
 			t.Fatalf("%s : HTTP %d", c.name, rec.Code)
 		}
 		if c.deny && cs.calls.Load() != 0 {
@@ -138,5 +142,40 @@ func TestCrossSiteProbeRefused(t *testing.T) {
 	s.serveSite(rec, req, "tutodecode.t2c")
 	if body := rec.Body.String(); rec.Code != 403 || strings.Contains(body, `href="//`) || !strings.Contains(body, `href="/evil.example/"`) {
 		t.Fatalf("page de refus : %d %s", rec.Code, body)
+	}
+}
+
+// serveAborts : vrai si le gestionnaire coupe la connexion (http.ErrAbortHandler).
+func serveAborts(f func()) (aborted bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if r != http.ErrAbortHandler {
+				panic(r)
+			}
+			aborted = true
+		}
+	}()
+	f()
+	return false
+}
+
+// Fichier PAC demandé par une page web : connexion coupée ; par le système : servi, nosniff.
+func TestPACProbe(t *testing.T) {
+	s := &Server{Addr: "127.0.0.1:8080"}
+	req := httptest.NewRequest("GET", "http://127.0.0.1:8080/proxy.pac", nil)
+	req.Host = s.Addr
+	rec := httptest.NewRecorder()
+	if serveAborts(func() { s.ServeHTTP(rec, req) }) || rec.Code != 200 || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("PAC système : %d %v", rec.Code, rec.Header())
+	}
+	for _, h := range []map[string]string{{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "script"}, {"Origin": "https://evil.example"}} {
+		req := httptest.NewRequest("GET", "http://127.0.0.1:8080/proxy.pac", nil)
+		req.Host = s.Addr
+		for k, v := range h {
+			req.Header.Set(k, v)
+		}
+		if !serveAborts(func() { s.ServeHTTP(httptest.NewRecorder(), req) }) {
+			t.Fatalf("PAC servi à une page web : %v", h)
+		}
 	}
 }

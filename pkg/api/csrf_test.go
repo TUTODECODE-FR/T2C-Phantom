@@ -41,9 +41,20 @@ func TestCrossSiteSafe(t *testing.T) {
 func TestDashboardGuard(t *testing.T) {
 	local := map[string]bool{"http://127.0.0.1:9090": true}
 	r := httptest.NewRequest("GET", "http://127.0.0.1:9090/app.js", nil)
-	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	r.Header.Set("Sec-Fetch-Site", "none")
 	if !crossSiteSafe(r, local) {
 		t.Fatal("fichier de l'interface refusé")
+	}
+	// chargé comme script par un autre site : refusé (empreinte « T2C tourne »)
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	r.Header.Set("Sec-Fetch-Dest", "script")
+	if crossSiteSafe(r, local) {
+		t.Fatal("fichier de l'interface chargeable par un autre site")
+	}
+	// lien suivi vers l'interface : navigation acceptée
+	r.Header.Set("Sec-Fetch-Dest", "document")
+	if !crossSiteSafe(r, local) {
+		t.Fatal("navigation vers l'interface refusée")
 	}
 	d := NewDashboard()
 	rec := httptest.NewRecorder()

@@ -580,7 +580,10 @@ func LoadCarnet(path string) map[string]string {
 // site. Un outil local sans en-têtes de navigateur (curl) reste accepté.
 func crossSiteSafe(r *http.Request, local map[string]bool) bool {
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, "/api/") {
-		return true
+		// fichiers de l'interface : ouverts par le membre (navigation), jamais
+		// chargés comme script/image par un autre site (il saurait que T2C tourne)
+		s := r.Header.Get("Sec-Fetch-Site")
+		return s == "" || s == "none" || s == "same-origin" || r.Header.Get("Sec-Fetch-Dest") == "document"
 	}
 	if s := r.Header.Get("Sec-Fetch-Site"); s == "cross-site" || s == "same-site" {
 		return false
