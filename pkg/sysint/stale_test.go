@@ -2,6 +2,7 @@ package sysint
 
 import (
 	"net"
+	"net/http"
 	"os"
 	"testing"
 )
@@ -23,10 +24,19 @@ func TestCleanStale(t *testing.T) {
 		t.Fatal("rien à retirer sans état sauvegardé")
 	}
 	_ = os.WriteFile(statePath(dir), []byte(`{"pac":""}`), 0o600)
-	if CleanStale(dir, addr) || restored != 0 {
-		t.Fatal("PAC retiré alors que le proxy répond")
+	// un autre programme tient le port (il accepte la connexion, ne sert pas notre PAC)
+	if !CleanStale(dir, addr) || restored != 1 {
+		t.Fatal("PAC gardé alors qu'un autre programme tient le port")
 	}
-	ln.Close()
+	restored = 0
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(PAC(addr)))
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	if CleanStale(dir, addr) || restored != 0 {
+		t.Fatal("PAC retiré alors que T2C sert le proxy")
+	}
+	_ = srv.Close()
 	if !CleanStale(dir, addr) || restored != 1 {
 		t.Fatal("PAC orphelin non retiré")
 	}

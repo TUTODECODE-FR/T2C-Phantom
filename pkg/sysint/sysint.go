@@ -19,7 +19,8 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"net"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -401,16 +402,29 @@ func Restore(dataDir string) error {
 // sauvegardés encore présents) alors que le proxy local ne répond pas est
 // retiré : sinon le navigateur, ne trouvant pas le PAC, passerait les .t2c
 // en connexion directe (fuite DNS) ou vers un autre programme du port.
-// Rien n'est touché si une autre instance de l'app sert le proxy.
+// Rien n'est touché si une autre instance de l'app sert le proxy : il ne
+// suffit pas qu'un programme réponde sur le port, il doit servir notre PAC.
 func CleanStale(dataDir, proxyAddr string) bool {
 	if _, err := os.Stat(statePath(dataDir)); err != nil {
 		return false
 	}
-	if c, err := net.DialTimeout("tcp", proxyAddr, 500*time.Millisecond); err == nil {
-		c.Close()
+	if servesOurPAC(proxyAddr) {
 		return false
 	}
 	return restoreFn(dataDir) == nil
+}
+
+// servesOurPAC : le port proxyAddr est tenu par une instance de T2C Phantom
+// (même fichier PAC), et non par un autre programme.
+func servesOurPAC(proxyAddr string) bool {
+	cl := &http.Client{Timeout: time.Second, Transport: &http.Transport{Proxy: nil}}
+	resp, err := cl.Get("http://" + proxyAddr + "/proxy.pac")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	return err == nil && resp.StatusCode == http.StatusOK && string(b) == PAC(proxyAddr)
 }
 
 // restoreFn : Restore (remplacée dans les tests, qui ne touchent pas au système).
