@@ -3,7 +3,9 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -104,11 +106,12 @@ func (d *Dashboard) Start(port int) error {
 	mux.Handle("/", http.FileServerFS(Assets()))
 
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	fmt.Printf("\n=== T2C Dashboard ===\nInterface : http://%s\n=====================\n\n", addr)
+	token := newDashboardToken()
+	fmt.Printf("\n=== T2C Dashboard ===\nInterface : http://%s/#t=%s\n=====================\n\n", addr, token)
 
 	d.CleanStaleProxy()
 	srv := &http.Server{
-		Addr: addr, Handler: localGuard(port, mux),
+		Addr: addr, Handler: localGuard(port, token, mux),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second,
 	}
@@ -120,7 +123,10 @@ func (d *Dashboard) Start(port int) error {
 //   - anti CSRF : une page web ouverte dans le navigateur ne doit ni piloter
 //     l'app ni lire son état (/api/* refusé depuis une autre origine) ;
 //   - anti incrustation : l'interface ne s'affiche jamais dans un cadre.
-func localGuard(port int, next http.Handler) http.Handler {
+//   - jeton : /api/* exige l'en-tête X-T2C-Token (tiré à chaque lancement,
+//     donné dans l'adresse affichée), pour qu'un autre programme ou compte de
+//     la machine ne pilote pas l'app (bénévolat, arrêt, réglages).
+func localGuard(port int, token string, next http.Handler) http.Handler {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	alt := fmt.Sprintf("localhost:%d", port)
 	local := map[string]bool{"http://" + addr: true, "http://" + alt: true}
@@ -134,6 +140,11 @@ func localGuard(port int, next http.Handler) http.Handler {
 		}
 		if !crossSiteSafe(r, local) {
 			http.Error(w, "Forbidden: cross-site", http.StatusForbidden)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") &&
+			subtle.ConstantTimeCompare([]byte(r.Header.Get("X-T2C-Token")), []byte(token)) != 1 {
+			http.Error(w, "jeton manquant : ouvre l'adresse affichée au lancement (avec #t=…)", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -592,4 +603,13 @@ func crossSiteSafe(r *http.Request, local map[string]bool) bool {
 		return false
 	}
 	return true
+}
+
+// newDashboardToken : jeton aléatoire de 256 bits (un par lancement).
+func newDashboardToken() string {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
 }

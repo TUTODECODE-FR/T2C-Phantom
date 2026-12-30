@@ -305,7 +305,7 @@ Sous Windows, remplace `./t2c` par `.\t2c.exe` dans les commandes ci-dessous.
 ./t2c start           # client + proxy .t2c sur 127.0.0.1:8080
 ./t2c unsetup         # remet les réglages proxy d'origine
 ./t2c id              # affiche ton identité pseudonyme
-./t2c dashboard       # tableau de bord dans le navigateur (http://127.0.0.1:9090)
+./t2c dashboard       # tableau de bord dans le navigateur : ouvrir l'adresse affichée (http://127.0.0.1:9090/#t=…, jeton par lancement)
 ```
 
 | Option de `t2c start` | Rôle |

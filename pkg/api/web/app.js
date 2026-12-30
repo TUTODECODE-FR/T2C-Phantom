@@ -4,8 +4,20 @@
 const $ = (id) => document.getElementById(id);
 let state = { status: {}, sites: [], hosting: null, browser: 'default', step: 1 };
 
+// Jeton du tableau de bord (mode navigateur) : donné dans l'adresse
+// affichée au lancement (#t=…), gardé pour l'onglet, retiré de la barre.
+const dashToken = (() => {
+    const m = location.hash.match(/(?:^#|&)t=([0-9a-f]{64})/);
+    if (m) {
+        sessionStorage.setItem('t2c-token', m[1]);
+        history.replaceState(null, '', location.pathname + location.search);
+    }
+    return sessionStorage.getItem('t2c-token') || '';
+})();
+
 async function api(path, opts = {}) {
     const init = { method: opts.method || 'GET', headers: {} };
+    if (dashToken) init.headers['X-T2C-Token'] = dashToken;
     if (opts.body !== undefined) {
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(opts.body);

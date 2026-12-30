@@ -71,16 +71,20 @@ func TestDashboardGuard(t *testing.T) {
 
 func TestLocalGuard(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
-	h := localGuard(9090, ok)
+	const tok = "jeton-de-test"
+	h := localGuard(9090, tok, ok)
 	for _, c := range []struct {
 		host, path, site, origin string
 		want                     int
+		noToken                  bool
 	}{
-		{"127.0.0.1:9090", "/api/status", "same-origin", "", 204},
-		{"localhost:9090", "/", "", "", 204},
-		{"evil.example:9090", "/api/status", "", "", 403}, // DNS rebinding
-		{"127.0.0.1:9090", "/api/status", "cross-site", "", 403},
-		{"127.0.0.1:9090", "/api/status", "", "https://evil.example", 403},
+		{"127.0.0.1:9090", "/api/status", "same-origin", "", 204, false},
+		{"127.0.0.1:9090", "/api/status", "", "", 401, true}, // autre programme local, sans jeton
+		{"127.0.0.1:9090", "/app.js", "", "", 204, true},     // fichiers de l'interface : sans jeton
+		{"localhost:9090", "/", "", "", 204, false},
+		{"evil.example:9090", "/api/status", "", "", 403, false}, // DNS rebinding
+		{"127.0.0.1:9090", "/api/status", "cross-site", "", 403, false},
+		{"127.0.0.1:9090", "/api/status", "", "https://evil.example", 403, false},
 	} {
 		r := httptest.NewRequest("GET", "http://"+c.host+c.path, nil)
 		if c.site != "" {
@@ -88,6 +92,9 @@ func TestLocalGuard(t *testing.T) {
 		}
 		if c.origin != "" {
 			r.Header.Set("Origin", c.origin)
+		}
+		if !c.noToken {
+			r.Header.Set("X-T2C-Token", tok)
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, r)

@@ -250,7 +250,7 @@ func printHelp() {
 
 Usage :
   t2c start [options]     Lance le client (connexion au relais + proxy .t2c)
-  t2c dashboard           Tableau de bord web (http://127.0.0.1:9090)
+  t2c dashboard           Tableau de bord web (adresse affichée, avec jeton #t=…)
   t2c id                  Affiche (ou crée) ton identité pseudonyme
   t2c doctor              Diagnostic
   t2c setup               Configure tous les navigateurs (CA .t2c + proxy automatique)
