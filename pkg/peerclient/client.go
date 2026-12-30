@@ -208,6 +208,12 @@ func Dial(ctx context.Context, url string, id *peerid.Identity, opt Options) (*C
 			return nil, err
 		}
 		c.installCircuit(ci)
+		// entrée officielle : premier circuit par des officiels seulement ;
+		// l'annuaire, demandé par sa sortie officielle, permet aussitôt un
+		// circuit par des bénévoles (entrée bénévole : au renouvellement)
+		if isOfficial(opt.EntryKey, opt.Relays) && len(c.volunteers(ctx)) > 0 {
+			_ = c.RenewCircuit(ctx)
+		}
 		go c.circuitLoop()
 		go c.coverLoop()
 	}
@@ -240,8 +246,9 @@ func (c *Client) handshake() error {
 	if f.T == wire.TError && f.H.Err == wire.ErrObsolete {
 		// seul un avis signé par la racine, qui place vraiment notre version
 		// sous le minimum, met l'application en attente (1 h) : un relais
-		// malveillant ne peut plus la bloquer d'un simple message
-		if n := c.obsoleteNotice(f.Data); n != nil && n.Refuses(c.opt.AppVersion, true) {
+		// malveillant ne peut plus la bloquer d'un simple message (build « dev » :
+		// refusé par un relais de production, comme côté serveur)
+		if n := c.obsoleteNotice(f.Data); n != nil && n.Refuses(c.opt.AppVersion, false) {
 			return &ObsoleteError{Notice: n}
 		}
 		return errors.New("relais : version déclarée obsolète sans avis signé valable")

@@ -360,6 +360,7 @@ func (c *Client) volunteers(ctx context.Context) []volRelay {
 	c.mu.Unlock()
 	var out []volRelay
 	var entryKey ed25519.PublicKey
+	direct := false
 	vctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	req := &wire.Frame{T: wire.TGet, H: wire.Header{Kind: wire.KindVolunteers}}
@@ -379,10 +380,15 @@ func (c *Client) volunteers(ctx context.Context) []volRelay {
 		}
 		entryKey = ci.keys[0]
 		r, err = c.requestVia(vctx, req, true)
+	case !c.opt.Anonymous && isOfficial(c.opt.EntryKey, c.opt.Relays):
+		// mode direct (aucun circuit) : la liste ne sert qu'au choix d'une
+		// entrée bénévole, jamais d'un milieu ou d'une sortie
+		direct = true
+		r, err = c.requestVia(vctx, req, false)
 	default:
-		// pas encore de circuit (ou mode non anonyme) : jamais la liste fournie
-		// par le relais d'entrée lui-même, qui voit notre adresse et choisirait
-		// alors milieu et sortie. Premier circuit : officiels seulement.
+		// circuit anonyme pas encore bâti : jamais la liste fournie par le relais
+		// d'entrée lui-même, qui voit notre adresse et choisirait alors milieu
+		// et sortie. Premier circuit : officiels seulement.
 		return nil
 	}
 	if err == nil {
@@ -393,7 +399,7 @@ func (c *Client) volunteers(ctx context.Context) []volRelay {
 		}
 		// signée par un officiel AUTRE que notre entrée : l'entrée voit notre
 		// adresse, elle ne doit jamais choisir les relais suivants.
-		if signer != nil && isOfficial(signer, c.opt.Relays) && !signer.Equal(entryKey) && !signer.Equal(c.opt.EntryKey) &&
+		if signer != nil && isOfficial(signer, c.opt.Relays) && (direct || !signer.Equal(entryKey) && !signer.Equal(c.opt.EntryKey)) &&
 			vl.Verify(signer, time.Now()) == nil {
 			for _, e := range vl.Volunteers {
 				if pk, err := trust.ParsePublicKey(e.Key); err == nil {
