@@ -29,7 +29,9 @@ jobs:
             exit 0
           fi
           echo "Checking commits for DCO (Signed-off-by) signature..."
-          for commit in $(git rev-list "origin/${BASE_REF}..HEAD"); do
+          # --no-merges : ignore le commit de fusion synthétique de la PR
+          # (refs/pull/N/merge, sans Signed-off-by) ; les vrais commits restent exigés signés.
+          for commit in $(git rev-list --no-merges "origin/${BASE_REF}..HEAD"); do
             if ! git show -s --format=%B "$commit" | grep -q 'Signed-off-by:'; then
               echo "[erreur] Error: Commit $commit is missing the 'Signed-off-by:' line."
               echo "Please amend your commits with 'git commit --amend -s' and force push."
