@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 
@@ -25,6 +26,13 @@ import (
 
 // version : fixée au build (-ldflags "-X main.version=v2.0.0").
 var version = "dev"
+
+// appIcon : le mark T2C (noir/beige), partagé par toutes les plateformes.
+// Icône de fenêtre (Linux), fenêtre « À propos » (macOS) et installation
+// dans le menu des applications (Linux).
+//
+//go:embed build/appicon.png
+var appIcon []byte
 
 func main() {
 	buildinfo.Version = version // annoncée aux relais (avis de version signé)
@@ -51,10 +59,11 @@ func main() {
 			About: &mac.AboutInfo{
 				Title:   "T2C Phantom " + version,
 				Message: "Réseau de pairs pseudonymes — TUTODECODE",
+				Icon:    appIcon,
 			},
 		},
 		Windows: &windows.Options{},
-		Linux:   &linux.Options{ProgramName: "t2c-phantom"},
+		Linux:   &linux.Options{ProgramName: "t2c-phantom", Icon: appIcon},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "T2C Phantom:", err)

@@ -3,7 +3,6 @@
 package main
 
 import (
-	_ "embed"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,9 +10,6 @@ import (
 	"strings"
 	"syscall"
 )
-
-//go:embed build/appicon.png
-var appIcon []byte
 
 func installPlan(exe string) *installer {
 	home, _ := os.UserHomeDir()
