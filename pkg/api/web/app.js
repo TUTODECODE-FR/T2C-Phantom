@@ -247,7 +247,62 @@ function renderStatusDetails(s) {
             ? 'inactif : le réseau ne compte qu\'un relais (il s\'activera dès qu\'un deuxième relais rejoindra la fédération)'
             : 'inactif : connexion en cours au relais d\'entrée';
     }
-    if (s.catalogVer) $('catalogInfo').textContent = `catalogue signé v${s.catalogVer}`;
+    if (s.catalogVer) {
+        const fresh = state.catSeen && s.catalogVer > state.catSeen;
+        $('catalogInfo').textContent = `catalogue signé v${s.catalogVer}` + (fresh ? ' · nouveaux sites' : '');
+    }
+    renderDash(s);
+}
+
+// renderDash : tableau de bord vivant de l'accueil, uniquement à partir des
+// données réelles de /api/status (aucun chiffre inventé).
+function renderDash(s) {
+    const dash = $('dash');
+    if (!s || s.status !== 'running') { dash.hidden = true; return; }
+    dash.hidden = false;
+
+    const sh = $('shield');
+    if (s.connected && s.anonymous) {
+        sh.className = 'shield on';
+        $('shieldTitle').textContent = 'Navigation protégée';
+        $('shieldSub').textContent = `Tes demandes traversent ${s.circuitHops} relais : aucun ne voit à la fois qui tu es et ce que tu lis.`;
+    } else if (s.connected) {
+        sh.className = 'shield wait';
+        $('shieldTitle').textContent = 'Connecté';
+        $('shieldSub').textContent = (s.relays || 0) < 2
+            ? "Anonymat en attente d'un deuxième relais dans la fédération."
+            : 'Mise en place du circuit anonyme…';
+    } else {
+        sh.className = 'shield';
+        $('shieldTitle').textContent = 'Connexion au réseau…';
+        $('shieldSub').textContent = '';
+    }
+
+    $('statServed').textContent = fmtBytes(s.served || 0);
+    $('statHosted').textContent = (s.hosted && s.hosted.length) || 0;
+    $('statPeers').textContent = s.peers || 0;
+    $('statRelays').textContent = (s.relayLinks != null ? s.relayLinks : (s.relays || 0));
+
+    const peers = s.chunksPeers || 0, origin = s.chunksOrigin || 0, total = peers + origin;
+    const meter = $('decMeter');
+    if (total > 0) {
+        meter.hidden = false;
+        const pct = Math.round(100 * peers / total);
+        $('decPct').textContent = pct + ' %';
+        $('decFill').style.width = pct + '%';
+        $('decSub').textContent = `${peers} morceaux via les pairs · ${origin} via le serveur`
+            + (s.badChunks ? ` · ${s.badChunks} faux rejetés` : '');
+    } else {
+        meter.hidden = true;
+    }
+
+    const cta = $('dashCta');
+    if (!s.seeding) {
+        cta.hidden = false;
+        cta.textContent = "Tu ne partages encore rien. Active le bénévolat ci-dessous : ton app hébergera des copies chiffrées et aidera le réseau à tenir sans dépendre du serveur.";
+    } else {
+        cta.hidden = true;
+    }
 }
 
 /* ── Écran principal ───────────────────────────────────────── */
@@ -256,6 +311,7 @@ async function showHome() {
     $('home').hidden = false;
     $('btnSettings').hidden = false;
     try { $('relayUrl').value = localStorage.getItem('t2c_relay') || ''; } catch { /* rien */ }
+    try { state.catSeen = Number(localStorage.getItem('t2c_cat_seen')) || 0; } catch { state.catSeen = 0; }
     const s = await api('/api/status');
     if (s.status !== 'running') await startClient();
     await loadSites();
@@ -283,6 +339,8 @@ async function loadSites() {
             </div>`).join('');
     }
     if (state.hosting && !$('hostPanel').hidden) renderHostSites();
+    // mémorise la version de catalogue vue, pour signaler les nouveautés à la prochaine visite
+    try { if (state.status && state.status.catalogVer) localStorage.setItem('t2c_cat_seen', String(state.status.catalogVer)); } catch { /* rien */ }
 }
 
 function customHost() {

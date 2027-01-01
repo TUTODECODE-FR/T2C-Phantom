@@ -89,6 +89,27 @@
 
 <!-- ══ ÉCRAN PRINCIPAL ═══════════════════════════════════════════════ -->
 <main id="home" class="view" hidden>
+    <section class="dash" id="dash" hidden>
+        <div class="shield" id="shield">
+            <span class="shield-dot" id="shieldDot"></span>
+            <div class="shield-text">
+                <div class="shield-title" id="shieldTitle">—</div>
+                <div class="shield-sub muted" id="shieldSub"></div>
+            </div>
+        </div>
+        <div class="stat-grid">
+            <div class="stat"><span class="stat-num" id="statServed">—</span><span class="stat-lbl">servi aux autres</span></div>
+            <div class="stat"><span class="stat-num" id="statHosted">—</span><span class="stat-lbl">sites hébergés</span></div>
+            <div class="stat"><span class="stat-num" id="statPeers">—</span><span class="stat-lbl">pairs connectés</span></div>
+            <div class="stat"><span class="stat-num" id="statRelays">—</span><span class="stat-lbl">relais reliés</span></div>
+        </div>
+        <div class="meter-wrap" id="decMeter" hidden>
+            <div class="meter-head"><span>Décentralisation</span><span id="decPct">—</span></div>
+            <div class="meter"><div class="meter-fill" id="decFill"></div></div>
+            <div class="meter-sub muted" id="decSub"></div>
+        </div>
+        <p class="dash-cta muted small-text" id="dashCta" hidden></p>
+    </section>
     <section class="card">
         <div class="card-head">
             <h2>Carnet de sites</h2>
@@ -109,7 +130,8 @@
             <label class="switch"><input type="checkbox" id="chkHost" onchange="toggleHosting()"><span></span></label>
         </div>
         <p class="muted small-text">Héberge une copie de certains sites pour aider le réseau. Tes copies sont <strong>chiffrées sur ton disque</strong> et revérifiées à chaque envoi : une copie altérée n'est jamais servie. Les autres membres ne voient que ta clé pseudonyme.</p>
-        <div class="relay-box">
+        <details class="relay-box">
+            <summary>Options avancées — aider l'anonymat du réseau (relais)</summary>
             <label class="check"><input type="checkbox" id="chkRelay" onchange="saveHosting(!$('chkHost').checked)"> <strong>Relais caché</strong> : aider l'anonymat du réseau</label>
             <p class="muted small-text">Ton application transporte des cellules chiffrées pour les autres membres, au milieu de leurs circuits. Elle ne voit ni qui ils sont ni ce qu'ils lisent. Elle ne se connecte qu'aux relais officiels de l'association (eux seuls voient ton adresse), jamais à un relais de membre : ton adresse n'est publiée nulle part (sauf si tu deviens relais d'entrée, ci-dessous), et sa clé n'a aucun lien avec ton identité. <span id="relayState"></span></p>
             <label class="small-text">Débit maximal <input type="number" id="relayKbs" min="32" step="32" onchange="saveHosting(!$('chkHost').checked)"> Ko/s</label>
@@ -124,7 +146,7 @@
             <label class="check small-text"><input type="checkbox" id="chkEntry" onchange="saveHosting(!$('chkHost').checked)"> Devenir aussi <strong>relais d'entrée</strong> (avancé) : <strong>mon adresse IP (ou celle de mon VPN) devient publique</strong>, publiée dans l'annuaire du réseau ; d'autres membres s'y connectent et je vois leur adresse IP, jamais ce qu'ils lisent. Il faut un <strong>nom de domaine</strong> (pas une adresse IP), port 443 ou 8443, portant l'enregistrement DNS <code>_t2c-relay.&lt;nom&gt; TXT "k=&lt;clé publique du relais&gt;"</code> : sans lui, l'association ne vérifie pas l'adresse.</label>
             <label class="small-text">Écoute <input type="text" id="entryListen" placeholder="0.0.0.0:8443" onchange="saveHosting(!$('chkHost').checked)"></label>
             <label class="small-text">Adresse publique <input type="text" id="entryUrl" placeholder="wss://mon-domaine.example:8443/v1/ws" onchange="saveHosting(!$('chkHost').checked)"> <span id="entryState"></span></label>
-        </div>
+        </details>
         <div id="hostPanel" hidden>
             <label class="check"><input type="checkbox" id="chkHostAll" onchange="renderHostSites()"> Tous les sites du catalogue</label>
             <div id="hostSites" class="host-sites"></div>

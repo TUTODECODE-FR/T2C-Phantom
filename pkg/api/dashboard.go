@@ -209,6 +209,11 @@ func (d *Dashboard) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"anonymous":    st.Anonymous,
 			"circuitHops":  st.Hops,
 			"relays":       st.Relays,
+			"served":       st.Served,
+			"storeBytes":   st.StoreBytes,
+			"relayLinks":   st.RelayLinks,
+			"hiddenRelay":  st.HiddenRelay,
+			"entryRelay":   st.EntryRelay,
 			"version":      st.Version,
 		}
 	}
