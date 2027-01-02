@@ -75,6 +75,7 @@ func (d *Dashboard) APIHandler() http.Handler {
 	mux.HandleFunc("/api/update/open", d.handleUpdateOpen)
 	mux.HandleFunc("/api/sites", d.handleSites)
 	mux.HandleFunc("/api/hosting", d.handleHosting)
+	mux.HandleFunc("/api/profile", d.handleProfile)
 	return mux
 }
 

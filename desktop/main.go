@@ -41,6 +41,7 @@ func main() {
 
 	d := api.NewDashboard()
 	d.CleanStaleProxy() // PAC laissé par un arrêt brutal
+	d.TouchProfile()    // ouvrir Phantom entretient la série TUTODECODE partagée
 	err := wails.Run(&options.App{
 		Title:     "T2C Phantom",
 		Width:     1200,

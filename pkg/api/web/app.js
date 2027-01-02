@@ -316,7 +316,24 @@ async function showHome() {
     if (s.status !== 'running') await startClient();
     await loadSites();
     await loadHosting();
+    await loadProfile();
     setInterval(loadSites, 30000);
+}
+
+/* Progression TUTODECODE partagée (série/rang/XP) : même fichier que les autres
+   apps de l'association. Lecture seule ; écrite au lancement côté Go. */
+async function loadProfile() {
+    const pill = $('profilePill');
+    if (!pill) return;
+    const p = await api('/api/profile');
+    if (!p || !p.exists) { pill.hidden = true; return; }
+    const rank = p.rank ? p.rank.label : '—';
+    const streak = p.streakDays > 0 ? ` · 🔥 ${p.streakDays} j` : '';
+    pill.textContent = `${rank} · ${p.xp} XP${streak}`;
+    if (p.nextRank) {
+        pill.title = `Plus que ${p.nextRank.xpToReach} XP avant ${p.nextRank.label} — progression partagée entre les apps TUTODECODE`;
+    }
+    pill.hidden = false;
 }
 
 async function loadSites() {
